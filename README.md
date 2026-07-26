@@ -49,6 +49,31 @@ atualizar por cima. O workflow avisa isso, e o passo "Conferir a assinatura"
 imprime a impressao digital de quem assinou — ela tem que ser sempre a mesma
 entre builds.
 
+#### Como conferir se o APK saiu com a chave certa
+
+**Do jeito rapido, sem abrir log:** abra o build na aba **Actions**. Se o build
+estiver verde e **nao** tiver a tarja amarela de aviso no topo, foi a chave de
+release. Senha ou alias errados fariam o passo "Build do APK assinado" quebrar e
+o build ficaria vermelho, entao verde e sem aviso ja responde.
+
+**Do jeito exato:** abra o passo "Conferir a assinatura" e compare a impressao
+digital. Cuidado com o formato — as duas ferramentas escrevem o mesmo valor de
+jeitos diferentes, e da para achar que mudou quando nao mudou. O `apksigner`, que
+roda no CI, usa minusculo sem separador; o `keytool`, que gerou a chave, usa
+maiusculo com dois-pontos:
+
+```
+apksigner:  Signer #1 certificate SHA-256 digest: d2e594e96a55dc8c...
+keytool:    SHA256: D2:E5:94:E9:6A:55:DC:8C:...
+```
+
+Para imprimir a impressao digital a partir do `.jks` que voce guardou, e ter com
+o que comparar sem depender do CI:
+
+```bash
+keytool -list -v -keystore tarefas.jks -alias tarefas | grep SHA256
+```
+
 Para gerar uma keystore nova, se um dia precisar:
 
 ```bash
