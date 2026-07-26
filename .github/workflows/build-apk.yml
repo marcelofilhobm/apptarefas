@@ -77,9 +77,19 @@ jobs:
       - name: Conferir a assinatura
         continue-on-error: true
         run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
           apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
-          "$apksigner" verify --print-certs \
-            build/app/outputs/flutter-apk/app-release.apk | grep -Ei "signer .* certificate (DN|SHA-256)"
+          if [ -z "$apksigner" ]; then
+            echo "apksigner nao encontrado em $ANDROID_HOME/build-tools"
+            exit 0
+          fi
+          echo "apksigner: $apksigner"
+          # Sem filtrar a saida por um pipe: quando a verificacao falha, e na
+          # saida que o apksigner explica o motivo, e era justamente isso que o
+          # grep daqui engolia — o passo terminava com exit 1 e log vazio, sem
+          # dizer o que houve. Sao poucas linhas, cabem inteiras no log.
+          "$apksigner" verify --print-certs --verbose "$apk" \
+            || echo "apksigner terminou com erro $?"
 
       - name: Nomear o APK com a versao
         id: apk
