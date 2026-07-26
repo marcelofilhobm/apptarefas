@@ -29,6 +29,29 @@ jobs:
           flutter-version: 3.44.8
           cache: true
 
+      # A chave de assinatura nao mora no repositorio: ela e remontada aqui a
+      # partir dos secrets. Sem ela o build continua saindo, so que assinado em
+      # debug — instala e roda, mas nao serve para atualizar por cima.
+      - name: Preparar a chave de assinatura
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::Secret ANDROID_KEYSTORE_BASE64 nao configurado. O APK sai assinado em debug e nao servira para atualizar uma instalacao anterior."
+            exit 0
+          fi
+          mkdir -p android/keystore
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/keystore/tarefas.jks
+          {
+            echo "storeFile=keystore/tarefas.jks"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+
       - name: Instalar dependencias
         run: flutter pub get
 
@@ -45,6 +68,14 @@ jobs:
 
       - name: Build do APK assinado
         run: flutter build apk --release
+
+      # Mostra com qual certificado o APK saiu. A impressao digital tem que ser
+      # sempre a mesma entre builds — se mudar, o app instalado nao aceita a
+      # atualizacao.
+      - name: Conferir a assinatura
+        run: |
+          keytool -printcert -jarfile build/app/outputs/flutter-apk/app-release.apk \
+            | grep -E "Owner:|SHA-256:"
 
       - name: Nomear o APK com a versao
         id: apk

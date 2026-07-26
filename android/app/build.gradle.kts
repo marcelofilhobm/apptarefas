@@ -65,8 +65,11 @@ android {
                 signingConfigs.getByName("debug")
             }
             // Sem minify: o app e pequeno e ofuscar so atrapalharia a leitura de
-            // um stack trace se algo quebrar no celular.
+            // um stack trace se algo quebrar no celular. O AGP 9 liga a limpeza
+            // de recursos por padrao, e ela exige o minify ligado, entao as duas
+            // tem que ser desligadas juntas.
             isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }

@@ -24,26 +24,52 @@ graca pelo GitHub Actions a cada push.
 
 Instalando por USB, se preferir: `adb install tarefas-1.0.0-1.apk`.
 
-### A chave de assinatura — falta escolher isto
+### A chave de assinatura — configure uma vez
 
 O Android so deixa atualizar um app por cima do outro se **os dois estiverem
 assinados com a mesma chave**. Se a chave mudar, instalar a versao nova falha
 com "app nao instalado", e a unica saida seria desinstalar — apagando todas as
 suas tarefas.
 
-Hoje o repositorio **nao tem chave de release**. Sem ela o build ainda sai e o
-APK instala normalmente, mas vem assinado com a chave de debug, que o CI gera do
-zero a cada execucao — ou seja, **da para instalar e testar, mas ainda nao da
-para atualizar por cima**. O `build.gradle.kts` avisa isso no log do build.
+A chave **nao fica no repositorio**. O workflow remonta ela no runner a partir de
+quatro GitHub Secrets. Para configurar, va em
+**Settings → Secrets and variables → Actions → New repository secret** e crie:
 
-Sao dois caminhos para resolver, e a escolha e sua:
+| Secret | Conteudo |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | a keystore inteira, em base64, numa linha so |
+| `ANDROID_KEYSTORE_PASSWORD` | a senha da keystore |
+| `ANDROID_KEY_ALIAS` | `tarefas` |
+| `ANDROID_KEY_PASSWORD` | a mesma senha da keystore |
 
-1. **Chave versionada no repositorio.** Zero configuracao, funciona sozinho. O
-   repositorio e privado e o app nunca sai daqui, entao nao existe usuario para
-   ser enganado por um APK falso assinado com ela.
-2. **Chave em GitHub Secrets.** A chave nunca entra no repositorio; o workflow
-   remonta o arquivo no runner a partir de um segredo em base64. Exige colar
-   quatro segredos uma vez.
+Enquanto esses secrets nao existirem, o build **continua funcionando**: o APK sai
+assinado com a chave de debug. Ele instala e roda normalmente para voce
+experimentar, mas cada build tem uma chave diferente, entao nao serve para
+atualizar por cima. O workflow avisa isso, e o passo "Conferir a assinatura"
+imprime a impressao digital de quem assinou — ela tem que ser sempre a mesma
+entre builds.
+
+Para gerar uma keystore nova, se um dia precisar:
+
+```bash
+keytool -genkeypair -v -keystore tarefas.jks -alias tarefas \
+  -keyalg RSA -keysize 4096 -validity 36500 \
+  -dname "CN=Tarefas, OU=Uso pessoal, O=Uso pessoal, L=Rio de Janeiro, ST=RJ, C=BR"
+base64 -w0 tarefas.jks    # o conteudo de ANDROID_KEYSTORE_BASE64
+```
+
+**Guarde o arquivo `.jks` fora do repositorio, num lugar que voce nao perca.**
+Sem ele voce nao consegue mais atualizar o app instalado, so reinstalar do zero.
+
+Para compilar assinado na sua propria maquina, crie `android/key.properties`
+(ele e ignorado pelo git) apontando para a keystore:
+
+```properties
+storeFile=keystore/tarefas.jks
+storePassword=...
+keyAlias=tarefas
+keyPassword=...
+```
 
 ### Atualizar depois, sem perder as tarefas
 
