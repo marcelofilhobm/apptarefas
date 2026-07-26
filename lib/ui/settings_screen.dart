@@ -220,17 +220,41 @@ class _CalendarSettings extends StatelessWidget {
       );
     }
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ListTile(
           leading: const Icon(Icons.event_outlined),
           title: const Text('Calendario padrao'),
-          subtitle: _CalendarDropdown(
-            calendars: calendars,
-            value: defaultCalendarId,
-            includeInherit: false,
-            onChanged: (id) => onDefaultChanged(id!),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Agenda que recebe os eventos dos grupos que nao escolheram '
+                'uma propria.',
+              ),
+              _CalendarDropdown(
+                calendars: calendars,
+                value: defaultCalendarId,
+                includeInherit: false,
+                onChanged: (id) => onDefaultChanged(id!),
+              ),
+            ],
           ),
         ),
+        if (lists.isNotEmpty) ...[
+          const _SectionTitle('Agenda por grupo'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Text(
+              'Cada grupo de tarefas pode mandar seus eventos para uma agenda '
+              'diferente — trabalho numa, casa noutra. "Usar o padrao" segue a '
+              'agenda escolhida acima.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+            ),
+          ),
+        ],
         for (final list in lists)
           ListTile(
             leading: Container(

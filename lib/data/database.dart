@@ -39,28 +39,24 @@ class AppDatabase extends _$AppDatabase {
         },
       );
 
-  /// Estado inicial de um banco novo, para o app nao abrir vazio.
+  /// Estado inicial de um banco novo: os grupos mais comuns, vazios.
+  ///
+  /// Sem tarefas de exemplo de proposito — elas so dao trabalho de apagar. Os
+  /// grupos vazios aparecem na tela inicial e servem de convite; quem nao usar
+  /// um deles renomeia ou apaga.
   Future<void> _seed() async {
-    final listId = _uuid.v4();
-    await into(taskLists).insert(
-      TaskListsCompanion.insert(
-        id: listId,
-        name: 'Tarefas de casa',
-        colorArgb: 0xFF4CAF50,
-        sortOrder: 0,
-      ),
-    );
-    final now = DateTime.now();
-    for (final (index, title) in [
-      'Trocar chuveirao',
-      'Trocar tomada da cozinha',
-    ].indexed) {
-      await into(tasks).insert(
-        TasksCompanion.insert(
+    const seeds = [
+      ('Casa', 0xFF4CAF50),
+      ('Trabalho', 0xFF2196F3),
+      ('Faculdade', 0xFFFF9800),
+    ];
+    for (final (index, (name, color)) in seeds.indexed) {
+      await into(taskLists).insert(
+        TaskListsCompanion.insert(
           id: _uuid.v4(),
-          listId: listId,
-          title: title,
-          createdAt: now.add(Duration(milliseconds: index)),
+          name: name,
+          colorArgb: color,
+          sortOrder: index,
         ),
       );
     }
@@ -96,9 +92,14 @@ class AppDatabase extends _$AppDatabase {
     return id;
   }
 
-  Future<void> renameList(String id, String name) =>
-      (update(taskLists)..where((l) => l.id.equals(id)))
-          .write(TaskListsCompanion(name: Value(name)));
+  Future<void> updateList(String id, {String? name, int? colorArgb}) =>
+      (update(taskLists)..where((l) => l.id.equals(id))).write(
+        TaskListsCompanion(
+          name: name == null ? const Value.absent() : Value(name),
+          colorArgb:
+              colorArgb == null ? const Value.absent() : Value(colorArgb),
+        ),
+      );
 
   Future<void> setListCalendar(String id, String? calendarId) =>
       (update(taskLists)..where((l) => l.id.equals(id)))
@@ -127,6 +128,9 @@ class AppDatabase extends _$AppDatabase {
       (select(tasks)..where((t) => t.id.equals(id))).getSingleOrNull();
 
   Future<List<Task>> allTasks() => select(tasks).get();
+
+  Future<List<Task>> tasksInList(String listId) =>
+      (select(tasks)..where((t) => t.listId.equals(listId))).get();
 
   /// Tarefas que deveriam ter um evento espelho agora: tem data e nao estao
   /// concluidas. Base do Reconciliar.
