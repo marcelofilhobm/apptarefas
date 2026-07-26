@@ -71,11 +71,15 @@ jobs:
 
       # Mostra com qual certificado o APK saiu. A impressao digital tem que ser
       # sempre a mesma entre builds — se mudar, o app instalado nao aceita a
-      # atualizacao.
+      # atualizacao. Usamos apksigner e nao keytool porque com minSdk 24 o APK
+      # sai so com assinatura v2/v3, e keytool -jarfile so le a v1.
+      # Informativo: nao derruba o build se falhar.
       - name: Conferir a assinatura
+        continue-on-error: true
         run: |
-          keytool -printcert -jarfile build/app/outputs/flutter-apk/app-release.apk \
-            | grep -E "Owner:|SHA-256:"
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          "$apksigner" verify --print-certs \
+            build/app/outputs/flutter-apk/app-release.apk | grep -Ei "signer .* certificate (DN|SHA-256)"
 
       - name: Nomear o APK com a versao
         id: apk
