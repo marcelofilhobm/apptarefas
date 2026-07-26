@@ -66,6 +66,18 @@ class TaskActions {
     }
     await _db.deleteTask(id);
   }
+
+  /// Apaga o grupo e tudo que estava dentro dele.
+  ///
+  /// As tarefas saem uma a uma por [delete] em vez de irem pela cascata do
+  /// banco: a cascata apagaria as linhas e deixaria os eventos espelho para
+  /// sempre no calendario, porque o SQLite nao sabe que eles existem.
+  Future<void> deleteListWithTasks(String listId) async {
+    for (final task in await _db.tasksInList(listId)) {
+      await delete(task.id);
+    }
+    await _db.deleteList(listId);
+  }
 }
 
 final taskActionsProvider = Provider<TaskActions>(

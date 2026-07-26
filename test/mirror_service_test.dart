@@ -3,6 +3,7 @@ import 'package:apptarefas/calendar/mirror_service.dart';
 import 'package:apptarefas/core/all_day_window.dart';
 import 'package:apptarefas/core/plain_date.dart';
 import 'package:apptarefas/data/database.dart';
+import 'package:apptarefas/task_actions.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,17 +40,35 @@ void main() {
   }
 
   group('seed', () {
-    test('abre com a lista de casa e duas tarefas sem data', () async {
+    test('abre com os grupos comuns, vazios', () async {
       final lists = await db.allLists();
-      expect(lists.single.name, 'Tarefas de casa');
+      expect(lists.map((l) => l.name), ['Casa', 'Trabalho', 'Faculdade']);
+      expect(await db.allTasks(), isEmpty);
+    });
+  });
 
-      final tasks = await db.allTasks();
-      expect(
-        tasks.map((t) => t.title),
-        containsAll(['Trocar chuveirao', 'Trocar tomada da cozinha']),
+  group('apagar grupo', () {
+    test('leva as tarefas e os eventos do calendario junto', () async {
+      final actions = TaskActions(db, mirror);
+      final datada = await db.createTask(
+        listId: listId,
+        title: 'Pagar condominio',
+        dueDate: const PlainDate(2026, 8, 10),
       );
-      expect(tasks.every((t) => t.dueDate == null), isTrue);
-      expect(tasks.every((t) => t.calendarEventId == null), isTrue);
+      await mirror.sync(datada);
+      await db.createTask(listId: listId, title: 'Sem data');
+
+      final eventId = (await db.findTask(datada))!.calendarEventId;
+      expect(eventId, isNotNull);
+      expect(provider.events, contains(eventId));
+
+      await actions.deleteListWithTasks(listId);
+
+      // O evento tem que sumir da agenda: a cascata do banco sozinha apagaria
+      // as tarefas e deixaria ele orfao no calendario para sempre.
+      expect(provider.events, isNot(contains(eventId)));
+      expect(await db.tasksInList(listId), isEmpty);
+      expect(await db.findList(listId), isNull);
     });
   });
 

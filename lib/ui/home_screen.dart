@@ -22,6 +22,11 @@ class HomeScreen extends ConsumerWidget {
         title: const Text('Tarefas'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.create_new_folder_outlined),
+            tooltip: 'Novo grupo',
+            onPressed: () => createList(context, ref),
+          ),
+          IconButton(
             icon: const Icon(Icons.settings_outlined),
             tooltip: 'Ajustes',
             onPressed: () => Navigator.of(context).push(
@@ -47,14 +52,23 @@ class HomeScreen extends ConsumerWidget {
 
   Future<void> _openNewTask(BuildContext context, WidgetRef ref) async {
     final lists = ref.read(listsProvider).value ?? const [];
-    if (lists.isEmpty) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => TaskEditScreen(initialListId: lists.first.id),
-      ),
-    );
+    // Toda tarefa pertence a um grupo, entao sem nenhum grupo nao ha onde
+    // colocar ela: em vez de nao fazer nada, oferecemos criar o primeiro.
+    if (lists.isEmpty) {
+      await createList(context, ref);
+      return;
+    }
+    await openNewTaskIn(context, lists.first.id);
   }
 }
+
+/// Abre o editor de tarefa nova ja dentro de [listId].
+Future<void> openNewTaskIn(BuildContext context, String listId) =>
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TaskEditScreen(initialListId: listId),
+      ),
+    );
 
 class _TaskBoard extends StatelessWidget {
   const _TaskBoard({required this.lists, required this.tasks});
@@ -64,14 +78,7 @@ class _TaskBoard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (lists.isEmpty) {
-      return const _Message(text: 'Nenhuma lista ainda.');
-    }
-    if (tasks.isEmpty) {
-      return const _Message(
-        text: 'Nada por aqui.\nToque em "Nova tarefa" para comecar.',
-      );
-    }
+    if (lists.isEmpty) return const _NoLists();
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 96),
@@ -83,7 +90,17 @@ class _TaskBoard extends StatelessWidget {
 
   List<Widget> _sectionFor(BuildContext context, TaskList list) {
     final mine = tasks.where((t) => t.listId == list.id).toList();
-    if (mine.isEmpty) return const [];
+    // Grupo vazio continua na tela. Escondendo ele, quem acabou de criar um
+    // grupo novo nao veria nada acontecer e acharia que a criacao falhou.
+    if (mine.isEmpty) {
+      return [
+        _ListHeader(list: list, pendingCount: 0),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(36, 0, 16, 8),
+          child: _Faded('Nenhuma tarefa aqui ainda.'),
+        ),
+      ];
+    }
 
     final pending = mine.where((t) => !t.done).toList();
     final done = mine.where((t) => t.done).toList();
@@ -110,17 +127,17 @@ class _TaskBoard extends StatelessWidget {
   }
 }
 
-class _ListHeader extends StatelessWidget {
+class _ListHeader extends ConsumerWidget {
   const _ListHeader({required this.list, required this.pendingCount});
 
   final TaskList list;
   final int pendingCount;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
+      padding: const EdgeInsets.fromLTRB(16, 20, 4, 6),
       child: Row(
         children: [
           Container(
@@ -144,10 +161,248 @@ class _ListHeader extends StatelessWidget {
             style: theme.textTheme.labelMedium
                 ?.copyWith(color: theme.colorScheme.outline),
           ),
+          IconButton(
+            icon: const Icon(Icons.add, size: 20),
+            tooltip: 'Nova tarefa em ${list.name}',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => openNewTaskIn(context, list.id),
+          ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert, size: 20),
+            tooltip: 'Opcoes do grupo',
+            onSelected: (value) {
+              if (value == 'rename') {
+                _rename(context, ref);
+              } else {
+                _delete(context, ref);
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'rename', child: Text('Renomear e cor')),
+              PopupMenuItem(value: 'delete', child: Text('Apagar grupo')),
+            ],
+          ),
         ],
       ),
     );
   }
+
+  Future<void> _rename(BuildContext context, WidgetRef ref) async {
+    final result = await showListDialog(
+      context,
+      title: 'Editar grupo',
+      initialName: list.name,
+      initialColor: list.colorArgb,
+    );
+    if (result == null) return;
+    await ref.read(databaseProvider).updateList(
+          list.id,
+          name: result.name,
+          colorArgb: result.colorArgb,
+        );
+  }
+
+  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    final count = (ref.read(tasksProvider).value ?? const <Task>[])
+        .where((t) => t.listId == list.id)
+        .length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Apagar "${list.name}"?'),
+        content: Text(
+          count == 0
+              ? 'O grupo esta vazio.'
+              : 'As $count tarefa(s) dentro dele sao apagadas junto, e os '
+                  'eventos delas saem do calendario.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Apagar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref.read(taskActionsProvider).deleteListWithTasks(list.id);
+  }
+}
+
+/// Convite para criar o primeiro grupo. Sem grupo nao da nem para criar tarefa,
+/// entao a tela vazia precisa levar para ca.
+class _NoLists extends ConsumerWidget {
+  const _NoLists();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const _Faded(
+                'Nenhum grupo ainda.\nOs grupos separam as tarefas por '
+                'assunto: casa, trabalho, faculdade.',
+                center: true,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                icon: const Icon(Icons.add),
+                label: const Text('Criar grupo'),
+                onPressed: () => createList(context, ref),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
+/// Cria um grupo, perguntando nome e cor.
+Future<void> createList(BuildContext context, WidgetRef ref) async {
+  final result = await showListDialog(context, title: 'Novo grupo');
+  if (result == null) return;
+  await ref
+      .read(databaseProvider)
+      .createList(result.name, colorArgb: result.colorArgb);
+}
+
+/// Cores oferecidas para os grupos. Poucas e bem distintas: a cor aqui serve
+/// para bater o olho e achar o grupo, nao para decorar.
+const listColors = [
+  0xFF4CAF50,
+  0xFF2196F3,
+  0xFFFF9800,
+  0xFFE91E63,
+  0xFF9C27B0,
+  0xFF607D8B,
+];
+
+Future<({String name, int colorArgb})?> showListDialog(
+  BuildContext context, {
+  required String title,
+  String? initialName,
+  int? initialColor,
+}) =>
+    showDialog<({String name, int colorArgb})>(
+      context: context,
+      builder: (context) => _ListDialog(
+        title: title,
+        initialName: initialName,
+        initialColor: initialColor,
+      ),
+    );
+
+class _ListDialog extends StatefulWidget {
+  const _ListDialog({
+    required this.title,
+    this.initialName,
+    this.initialColor,
+  });
+
+  final String title;
+  final String? initialName;
+  final int? initialColor;
+
+  @override
+  State<_ListDialog> createState() => _ListDialogState();
+}
+
+class _ListDialogState extends State<_ListDialog> {
+  late final TextEditingController _name =
+      TextEditingController(text: widget.initialName);
+  late int _color = widget.initialColor ?? listColors.first;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _name,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Nome',
+              hintText: 'Trabalho, Faculdade, Mercado...',
+            ),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _save(),
+          ),
+          const SizedBox(height: 20),
+          Wrap(
+            spacing: 12,
+            children: [
+              for (final color in listColors)
+                GestureDetector(
+                  onTap: () => setState(() => _color = color),
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: Color(color),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: _color == color
+                            ? Theme.of(context).colorScheme.onSurface
+                            : Colors.transparent,
+                        width: 3,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _name.text.trim().isEmpty ? null : _save,
+          child: const Text('Salvar'),
+        ),
+      ],
+    );
+  }
+
+  void _save() {
+    final name = _name.text.trim();
+    if (name.isEmpty) return;
+    Navigator.of(context).pop((name: name, colorArgb: _color));
+  }
+}
+
+class _Faded extends StatelessWidget {
+  const _Faded(this.text, {this.center = false});
+
+  final String text;
+  final bool center;
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text,
+        textAlign: center ? TextAlign.center : null,
+        style: Theme.of(context)
+            .textTheme
+            .bodySmall
+            ?.copyWith(color: Theme.of(context).colorScheme.outline),
+      );
 }
 
 class _TaskTile extends ConsumerWidget {

@@ -49,6 +49,35 @@ atualizar por cima. O workflow avisa isso, e o passo "Conferir a assinatura"
 imprime a impressao digital de quem assinou — ela tem que ser sempre a mesma
 entre builds.
 
+#### Como conferir se o APK saiu com a chave certa
+
+**Do jeito rapido, sem abrir log:** abra o build na aba **Actions**. Se o build
+estiver verde e **nao** tiver a tarja amarela de aviso no topo, foi a chave de
+release. Senha ou alias errados fariam o passo "Build do APK assinado" quebrar e
+o build ficaria vermelho, entao verde e sem aviso ja responde.
+
+**Do jeito exato:** abra o passo "Conferir a assinatura" e compare a impressao
+digital. Cuidado com o formato — as duas ferramentas escrevem o mesmo valor de
+jeitos diferentes, e da para achar que mudou quando nao mudou. O `apksigner`, que
+roda no CI, usa minusculo sem separador; o `keytool`, que gerou a chave, usa
+maiusculo com dois-pontos:
+
+```
+apksigner:  V2 Signer: certificate SHA-256 digest: d2e594e96a55dc8c...
+keytool:    SHA256: D2:E5:94:E9:6A:55:DC:8C:...
+```
+
+O rotulo do apksigner acompanha o esquema de assinatura usado. Como o APK sai
+so com assinatura v2, a linha comeca com `V2 Signer:` — e nao com `Signer #1`,
+que e o formato da assinatura v1 (JAR).
+
+Para imprimir a impressao digital a partir do `.jks` que voce guardou, e ter com
+o que comparar sem depender do CI:
+
+```bash
+keytool -list -v -keystore tarefas.jks -alias tarefas | grep SHA256
+```
+
 Para gerar uma keystore nova, se um dia precisar:
 
 ```bash
@@ -88,13 +117,21 @@ exporte um backup em **Ajustes → Exportar tarefas**.
 
 ## O que o app faz
 
-- Listas de tarefas, com titulo e notas.
+- **Grupos** para separar as tarefas por assunto. Um app novo ja abre com Casa,
+  Trabalho e Faculdade, vazios; da para criar, renomear, trocar a cor e apagar
+  pela propria tela inicial (o `+` no cabecalho cria tarefa direto no grupo).
+  Apagar um grupo apaga as tarefas dele junto, e os eventos correspondentes
+  saem do calendario.
+- Tarefas com titulo e notas, cada uma dentro de um grupo.
 - Tarefa **sem data**: fica so no app. Nao aparece no calendario, e nao ganha
   nenhum aviso por isso — e um estado normal, nao uma pendencia.
 - Tarefa **com data**: vira um evento de dia inteiro no calendario escolhido.
   - Mudou a data → o mesmo evento se move, nao duplica.
   - Tirou a data → o evento e apagado.
   - Concluiu a tarefa → o evento e apagado (da para desligar em Ajustes).
+- **Uma agenda por grupo** (em Ajustes): cada grupo pode mandar seus eventos
+  para uma agenda diferente do Google — trabalho numa, casa noutra. Quem nao
+  escolher usa o calendario padrao.
 - **Reconciliar** (em Ajustes): varre tudo e conserta evento que faltou ou que
   sobrou — util se voce apagou algo direto no app do Google Calendar.
 - **Exportar / importar** um `.json` com tudo, para nao depender de um aparelho
