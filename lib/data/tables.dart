@@ -1,0 +1,72 @@
+import 'package:drift/drift.dart';
+
+import '../core/plain_date.dart';
+
+/// Guarda [PlainDate] como o texto `yyyy-MM-dd`.
+///
+/// De proposito nao usamos uma coluna de data/hora aqui: drift gravaria um
+/// instante e devolveria ele convertido para o fuso do aparelho, e a data de
+/// vencimento passaria a depender de onde o celular acha que esta. Como texto
+/// ela nao depende de nada, e o backup fica legivel.
+class PlainDateConverter extends TypeConverter<PlainDate, String> {
+  const PlainDateConverter();
+
+  @override
+  PlainDate fromSql(String fromDb) => PlainDate.parse(fromDb);
+
+  @override
+  String toSql(PlainDate value) => value.toString();
+}
+
+class TaskLists extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  IntColumn get colorArgb => integer()();
+  IntColumn get sortOrder => integer()();
+
+  /// Calendario destino padrao desta lista. Nulo = usar o padrao global.
+  TextColumn get calendarId => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class Tasks extends Table {
+  TextColumn get id => text()();
+  // customConstraint em vez de references(): a forma declarativa nao foi
+  // resolvida pelo gerador e a chave estrangeira sumia do schema em silencio.
+  // Escrita assim ela aparece no CREATE TABLE, e o NOT NULL precisa vir junto
+  // porque customConstraint substitui as constraints geradas.
+  TextColumn get listId => text().customConstraint(
+        'NOT NULL REFERENCES task_lists(id) ON DELETE CASCADE',
+      )();
+  TextColumn get title => text()();
+  TextColumn get notes => text().nullable()();
+  BoolColumn get done => boolean().withDefault(const Constant(false))();
+
+  /// Nulo = tarefa sem data. Ela fica so no banco local e nunca vai para o
+  /// calendario.
+  TextColumn get dueDate =>
+      text().map(const PlainDateConverter()).nullable()();
+
+  /// Os dois campos abaixo so ficam preenchidos enquanto existe um evento
+  /// espelho de verdade no calendario.
+  TextColumn get calendarId => text().nullable()();
+  TextColumn get calendarEventId => text().nullable()();
+
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get completedAt => dateTime().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Ajustes do app, em chave/valor. Fica no mesmo banco para que o backup leve
+/// tudo junto num arquivo so.
+class AppSettings extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {key};
+}
