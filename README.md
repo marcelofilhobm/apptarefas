@@ -136,10 +136,99 @@ exporte um backup em **Ajustes → Exportar tarefas**.
   sobrou — util se voce apagou algo direto no app do Google Calendar.
 - **Exportar / importar** um `.json` com tudo, para nao depender de um aparelho
   so.
+- **Sincronizar com o Claude** (opcional, desligado por padrao) — veja abaixo.
 - Tema claro e escuro, seguindo o sistema.
 
 Negar a permissao de calendario nao quebra nada: o app continua funcionando
 inteiro como lista de tarefas offline, so o espelho fica desligado.
+
+---
+
+## Sincronizar com o Claude
+
+Opcional e desligado por padrao. Serve para o Claude **ler suas tarefas e criar
+tarefas novas** — inclusive **sem data** — continuando sem servidor, sem login e
+sem custo.
+
+### Como ligar
+
+1. No Google Calendar, crie um calendario novo so para isso (o nome nao
+   importa; algo como `[SYNC] Claude` ajuda a lembrar).
+2. No app, em **Ajustes → Sincronizar com o Claude**, escolha esse calendario e
+   ligue o toggle.
+3. No Claude, dê acesso ao seu Google Calendar.
+
+O app sincroniza sozinho toda vez que abre (com uma pausa de 60s entre
+rodadas, para alternar de app nao virar escrita atras de escrita), e tem um
+botao "Sincronizar agora".
+
+> **Nunca compartilhe esse calendario.** O titulo de todas as suas tarefas em
+> aberto fica escrito ali, em texto puro.
+
+### Como funciona: dois canais, um dono cada
+
+| Canal | Evento | Quem escreve | Quem le |
+|---|---|---|---|
+| Estado | um so, `[SYNC] Estado`, ancorado em 01/01/2026 | o app | o Claude |
+| Entrada | um por tarefa, `[NOVA] <titulo>` | o Claude | o app, que apaga depois |
+
+O estado vai no campo **descricao** do evento, como JSON. Tarefa sem data entra
+normalmente — e justamente por isso o transporte e um envelope de texto, e nao
+um evento por tarefa: uma agenda e uma grade de dias, e tarefa sem data nao tem
+onde ser desenhada.
+
+Para o Claude criar uma tarefa, ele cria um evento `[NOVA] Comprar cimento` no
+mesmo calendario. A data do evento vira a data da tarefa; o dia-ancora
+(01/01/2026) significa "sem data". Opcionalmente a descricao pode trazer
+`{"lista": "...", "notas": "...", "data": "AAAA-MM-DD" ou null}`. O proprio
+payload do envelope carrega essas instrucoes num campo `comoEnviar`, entao o
+Claude descobre o protocolo lendo o evento — nao e preciso explicar toda vez.
+
+### Por que dois canais, e nao um envelope so
+
+Esta foi a correcao mais importante em cima da ideia original, que usava **um
+unico evento** com uma fila `entrada` dentro do mesmo JSON. Isso poe **dois
+escritores no mesmo objeto, sem trava**, e perde tarefa em silencio:
+
+1. O Claude escreve `entrada: [X]` na nuvem.
+2. Antes de descer para o celular, o app abre, le a versao **antiga** (sem X),
+   nao importa nada e reescreve a descricao com `entrada: []`.
+3. A escrita do app vence no merge. **X sumiu, sem erro e sem aviso.**
+
+Nenhuma checagem resolve isso de dentro: verificar depois da escrita apenas
+**confirma** a perda. Com os canais separados o problema deixa de existir por
+construcao — nenhum objeto tem dois donos. Um evento `[NOVA]` so e apagado
+depois de a tarefa estar salva no banco, e a ordem da sincronizacao e sempre
+**importar a entrada antes de reescrever o estado**.
+
+De quebra isso simplificou o resto: a chave de deduplicacao passou a ser o
+`eventId` do evento, que e exata — um hash de `titulo|lista|data` fundiria duas
+tarefas propositalmente iguais ("Ligar pro medico" duas vezes vira uma so).
+
+### O que acontece quando algo dá errado
+
+- **Consulta ao calendario falha** → aborta. Consulta que falhou nao e
+  calendario vazio; confundir as duas faria o app recriar o envelope por cima de
+  um provider que so estava indisponivel, gerando duplicata.
+- **Envelope apagado** → nenhuma tarefa se perde, porque o envelope so carrega
+  estado, reconstruivel a partir do banco. O app so recria depois de **duas**
+  rodadas sem achar, e avisa.
+- **Dois envelopes** → usa o mais recente e **nao apaga nenhum** (apagar evento
+  sem confirmacao e irreversivel), avisando para voce remover o extra na mao.
+- **JSON editado na mao e quebrado** → o app nao sobrescreve. Use
+  **Reconstruir envelope** em Ajustes. A entrada continua sendo importada
+  normalmente nesse meio tempo.
+- **Payload de versao mais nova** → nao escreve nada e avisa.
+- **Calendario sumiu** → desliga a sincronizacao e avisa. Nao escolhe outro
+  calendario sozinho: despejar os titulos das suas tarefas numa agenda que voce
+  nao escolheu seria pior do que nao sincronizar.
+- **Payload passa de 7000 caracteres** (a descricao do Google Calendar comporta
+  ~8000) → derruba primeiro as **notas**, e so depois tarefas inteiras, marcando
+  `"truncado": true`. Perder uma nota e menos grave que sumir com a existencia
+  de uma tarefa.
+
+Os avisos ficam guardados em Ajustes ate voce dispensar — inclusive os das
+sincronizacoes automaticas, que rodam sem ninguem olhando.
 
 ---
 
@@ -247,6 +336,7 @@ lib/
   core/        PlainDate, conversao de dia inteiro, "hoje" em Sao Paulo
   data/        banco drift, tabelas, backup em json
   calendar/    canal com o Calendar Provider, e o servico de espelho
+  sync/        envelope de estado e entrada, a sincronizacao com o Claude
   ui/          Home, detalhe da tarefa, Ajustes
 android/app/src/main/kotlin/.../CalendarChannel.kt   a ponte em Kotlin
 ```
@@ -275,9 +365,11 @@ flutter build apk --release
 # sai em build/app/outputs/flutter-apk/app-release.apk
 ```
 
-Migracoes: o schema esta na versao 1. Ao mudar qualquer tabela, suba o
-`schemaVersion` em `lib/data/database.dart` e escreva o `onUpgrade` — senao o
-app quebra ao abrir um banco antigo.
+Migracoes: o schema esta na **versao 2** (a v2 trouxe `Task.origem` e a tabela
+`ImportedEvents`, da sincronizacao com o Claude). Ao mudar qualquer tabela, suba
+o `schemaVersion` em `lib/data/database.dart` e escreva o `onUpgrade` — senao o
+app quebra ao abrir um banco antigo. `test/migration_test.dart` monta um banco
+v1 de verdade e abre por cima dele, justamente para pegar isso.
 
 ---
 

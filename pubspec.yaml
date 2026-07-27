@@ -3,7 +3,7 @@ description: "Gerenciador de tarefas pessoal, offline, que espelha tarefas com d
 publish_to: 'none'
 
 # versionName+versionCode do APK. Suba os dois ao gerar uma nova versao.
-version: 1.1.0+2
+version: 1.2.0+3
 
 environment:
   sdk: ^3.12.0

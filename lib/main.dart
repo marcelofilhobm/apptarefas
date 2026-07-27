@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'core/app_time.dart';
+import 'sync/sync_on_resume.dart';
 import 'ui/home_screen.dart';
 
 void main() async {
@@ -34,7 +35,7 @@ class TarefasApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: const HomeScreen(),
+      home: const SyncOnResume(child: HomeScreen()),
     );
   }
 

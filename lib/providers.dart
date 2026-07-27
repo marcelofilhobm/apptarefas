@@ -4,6 +4,7 @@ import 'calendar/calendar_service.dart';
 import 'calendar/mirror_service.dart';
 import 'data/backup_service.dart';
 import 'data/database.dart';
+import 'sync/sync_service.dart';
 
 final databaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
@@ -54,6 +55,26 @@ final defaultCalendarIdProvider = Provider<String?>((ref) {
 final calendarPermissionProvider = FutureProvider<bool>(
   (ref) => ref.watch(calendarServiceProvider).hasPermissions(),
 );
+
+final syncServiceProvider = Provider<SyncService>(
+  (ref) => SyncService(
+    ref.watch(databaseProvider),
+    ref.watch(calendarServiceProvider),
+    ref.watch(mirrorServiceProvider),
+  ),
+);
+
+/// Desligado por padrao: so liga depois que o usuario criar o calendario
+/// dedicado e escolher ele em Ajustes.
+final syncEnabledProvider = Provider<bool>((ref) {
+  final settings = ref.watch(settingsProvider).value ?? const {};
+  return settings[SettingKeys.syncEnabled] == 'true';
+});
+
+final syncCalendarIdProvider = Provider<String?>((ref) {
+  final settings = ref.watch(settingsProvider).value ?? const {};
+  return settings[SettingKeys.syncCalendarId];
+});
 
 /// So os calendarios em que da para gravar. Lista vazia quando falta permissao.
 final writableCalendarsProvider = FutureProvider<List<DeviceCalendar>>((ref) async {

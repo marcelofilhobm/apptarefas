@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../calendar/calendar_service.dart';
 import '../data/database.dart';
@@ -86,6 +87,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             onTap: _reconcile,
           ),
           const Divider(height: 32),
+          _SyncSettings(
+            busy: _busy,
+            calendars: calendars.value ?? const [],
+            settings: ref.watch(settingsProvider).value ?? const {},
+            onToggle: (value) => ref
+                .read(databaseProvider)
+                .writeSetting(SettingKeys.syncEnabled, value.toString()),
+            onCalendarChanged: (id) => ref
+                .read(databaseProvider)
+                .writeSetting(SettingKeys.syncCalendarId, id),
+            onSyncNow: _syncNow,
+            onRebuild: _rebuildEnvelope,
+            onDismissWarning: () =>
+                ref.read(databaseProvider).deleteSetting(SettingKeys.syncWarning),
+          ),
+          const Divider(height: 32),
           const _SectionTitle('Backup'),
           ListTile(
             leading: const Icon(Icons.upload_file_outlined),
@@ -134,6 +151,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(report.summary)),
+        );
+      });
+
+  // O proprio SyncService guarda o aviso da rodada; aqui so mostramos o
+  // resultado imediato de quem apertou o botao.
+  Future<void> _syncNow() => _guard(() async {
+        final outcome = await ref.read(syncServiceProvider).sync(force: true);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(outcome.warning ?? outcome.summary)),
+        );
+      });
+
+  Future<void> _rebuildEnvelope() => _guard(() async {
+        final outcome = await ref.read(syncServiceProvider).rebuildEnvelope();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(outcome.warning ?? outcome.summary)),
         );
       });
 
@@ -191,6 +226,151 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       }
     });
   }
+}
+
+/// A seccao da sincronizacao com o Claude.
+///
+/// O toggle so liga quando ha um calendario dedicado escolhido, porque o
+/// envelope carrega os titulos de todas as tarefas em aberto e nao deve ser
+/// despejado num calendario que o usuario usa para outra coisa.
+class _SyncSettings extends StatelessWidget {
+  const _SyncSettings({
+    required this.busy,
+    required this.calendars,
+    required this.settings,
+    required this.onToggle,
+    required this.onCalendarChanged,
+    required this.onSyncNow,
+    required this.onRebuild,
+    required this.onDismissWarning,
+  });
+
+  final bool busy;
+  final List<DeviceCalendar> calendars;
+  final Map<String, String> settings;
+  final ValueChanged<bool> onToggle;
+  final ValueChanged<String> onCalendarChanged;
+  final VoidCallback onSyncNow;
+  final VoidCallback onRebuild;
+  final VoidCallback onDismissWarning;
+
+  bool get _enabled => settings[SettingKeys.syncEnabled] == 'true';
+  String? get _calendarId => settings[SettingKeys.syncCalendarId];
+  String? get _warning => settings[SettingKeys.syncWarning];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final lastAt = DateTime.tryParse(settings[SettingKeys.syncLastAt] ?? '');
+    final lastImported = settings[SettingKeys.syncLastImported];
+    final recreatedAt =
+        DateTime.tryParse(settings[SettingKeys.syncEnvelopeRecreatedAt] ?? '');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _SectionTitle('Sincronizar com o Claude'),
+        if (_warning != null)
+          Container(
+            margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _warning!,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: theme.colorScheme.onErrorContainer),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: onDismissWarning,
+                    child: const Text('Ok, entendi'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        SwitchListTile(
+          value: _enabled,
+          title: const Text('Sincronizar com o Claude'),
+          subtitle: Text(
+            _calendarId == null
+                ? 'Crie um calendario so para isso no Google Calendar e '
+                    'escolha ele abaixo.'
+                : 'Suas tarefas em aberto ficam num evento deste calendario, '
+                    'para o Claude ler e mandar tarefas de volta.',
+          ),
+          onChanged: _calendarId == null ? null : onToggle,
+        ),
+        ListTile(
+          leading: const Icon(Icons.sync_alt),
+          title: const Text('Calendario da sincronizacao'),
+          subtitle: calendars.isEmpty
+              ? const Text('Nenhum calendario gravavel disponivel.')
+              : DropdownButton<String>(
+                  isExpanded: true,
+                  value: calendars.any((c) => c.id == _calendarId)
+                      ? _calendarId
+                      : null,
+                  hint: const Text('Escolher'),
+                  items: [
+                    for (final calendar in calendars)
+                      DropdownMenuItem(
+                        value: calendar.id,
+                        child: Text(
+                          calendar.label,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (id) => id == null ? null : onCalendarChanged(id),
+                ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.sync),
+          title: const Text('Sincronizar agora'),
+          subtitle: Text(
+            lastAt == null
+                ? 'Nunca sincronizado.'
+                : 'Ultima vez: ${_formatStamp(lastAt)}'
+                    '${lastImported == null || lastImported == '0' ? '' : ' — $lastImported importada(s)'}',
+          ),
+          enabled: !busy && _calendarId != null,
+          onTap: onSyncNow,
+        ),
+        ListTile(
+          leading: const Icon(Icons.build_outlined),
+          title: const Text('Reconstruir envelope'),
+          subtitle: Text(
+            recreatedAt == null
+                ? 'Reescreve o estado do zero, se o JSON for editado na mao.'
+                : 'Reescreve o estado do zero. Ultima recriacao: '
+                    '${_formatStamp(recreatedAt)}',
+          ),
+          enabled: !busy && _calendarId != null,
+          onTap: onRebuild,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: Text(
+            'Nunca compartilhe esse calendario: ele contem o titulo de todas '
+            'as suas tarefas em aberto.',
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: theme.colorScheme.outline),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _formatStamp(DateTime at) =>
+      DateFormat("d/MM 'as' HH:mm", 'pt_BR').format(at);
 }
 
 class _CalendarSettings extends StatelessWidget {

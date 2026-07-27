@@ -41,6 +41,19 @@ class CalendarChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
             Manifest.permission.READ_CALENDAR,
             Manifest.permission.WRITE_CALENDAR,
         )
+
+        /** Ordem fixa: readEvent() e isDeleted() leem o cursor por indice. */
+        val EVENT_PROJECTION = arrayOf(
+            CalendarContract.Events._ID,
+            CalendarContract.Events.CALENDAR_ID,
+            CalendarContract.Events.TITLE,
+            CalendarContract.Events.DTSTART,
+            CalendarContract.Events.DTEND,
+            CalendarContract.Events.ALL_DAY,
+            CalendarContract.Events.EVENT_TIMEZONE,
+            CalendarContract.Events.DESCRIPTION,
+            CalendarContract.Events.DELETED,
+        )
     }
 
     private var channel: MethodChannel? = null
@@ -87,6 +100,7 @@ class CalendarChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
                 "updateEvent" -> result.success(updateEvent(call))
                 "deleteEvent" -> result.success(deleteEvent(call))
                 "getEvent" -> result.success(getEvent(call))
+                "queryEvents" -> result.success(queryEvents(call))
                 else -> result.notImplemented()
             }
         } catch (e: SecurityException) {
@@ -242,31 +256,64 @@ class CalendarChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
         val resolver = context?.contentResolver ?: return null
         val eventId = call.argument<String>("eventId")!!.toLong()
         val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
-        val projection = arrayOf(
-            CalendarContract.Events._ID,
-            CalendarContract.Events.CALENDAR_ID,
-            CalendarContract.Events.TITLE,
-            CalendarContract.Events.DTSTART,
-            CalendarContract.Events.DTEND,
-            CalendarContract.Events.ALL_DAY,
-            CalendarContract.Events.EVENT_TIMEZONE,
-            CalendarContract.Events.DELETED,
-        )
-        resolver.query(uri, projection, null, null, null)?.use { cursor ->
+        resolver.query(uri, EVENT_PROJECTION, null, null, null)?.use { cursor ->
             if (!cursor.moveToFirst()) return null
             // DELETED = 1 e uma exclusao ainda nao propagada pelo sync. Para o
             // app o evento ja nao existe.
-            if (!cursor.isNull(7) && cursor.getInt(7) == 1) return null
-            return mapOf(
-                "eventId" to cursor.getLong(0).toString(),
-                "calendarId" to cursor.getLong(1).toString(),
-                "title" to cursor.getString(2),
-                "startUtcMillis" to cursor.getLong(3),
-                "endUtcMillis" to if (cursor.isNull(4)) null else cursor.getLong(4),
-                "allDay" to (cursor.getInt(5) == 1),
-                "timeZone" to cursor.getString(6),
-            )
+            if (isDeleted(cursor)) return null
+            return readEvent(cursor)
         }
         return null
     }
+
+    /**
+     * Todos os eventos de um calendario numa janela de tempo.
+     *
+     * Base da sincronizacao com o Claude: e assim que o app acha o envelope de
+     * estado e os eventos de entrada no calendario dedicado.
+     *
+     * Uma excecao aqui sobe para o Dart de proposito. Consulta que falhou nao e
+     * a mesma coisa que calendario vazio, e confundir as duas faria o app
+     * recriar o envelope por cima de um provider que so estava indisponivel.
+     */
+    private fun queryEvents(call: MethodCall): List<Map<String, Any?>> {
+        val resolver = context?.contentResolver ?: throw IllegalStateException("sem contexto")
+        val calendarId = call.argument<String>("calendarId")!!
+        val from = call.argument<Number>("fromUtcMillis")!!.toLong()
+        val to = call.argument<Number>("toUtcMillis")!!.toLong()
+
+        val selection = "${CalendarContract.Events.CALENDAR_ID} = ? AND " +
+            "${CalendarContract.Events.DTSTART} >= ? AND " +
+            "${CalendarContract.Events.DTSTART} < ?"
+        val args = arrayOf(calendarId, from.toString(), to.toString())
+
+        val events = mutableListOf<Map<String, Any?>>()
+        resolver.query(
+            CalendarContract.Events.CONTENT_URI,
+            EVENT_PROJECTION,
+            selection,
+            args,
+            "${CalendarContract.Events.DTSTART} ASC",
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                if (isDeleted(cursor)) continue
+                events += readEvent(cursor)
+            }
+        } ?: throw IllegalStateException("o provider nao respondeu a consulta")
+        return events
+    }
+
+    private fun isDeleted(cursor: android.database.Cursor): Boolean =
+        !cursor.isNull(8) && cursor.getInt(8) == 1
+
+    private fun readEvent(cursor: android.database.Cursor): Map<String, Any?> = mapOf(
+        "eventId" to cursor.getLong(0).toString(),
+        "calendarId" to cursor.getLong(1).toString(),
+        "title" to cursor.getString(2),
+        "startUtcMillis" to cursor.getLong(3),
+        "endUtcMillis" to if (cursor.isNull(4)) null else cursor.getLong(4),
+        "allDay" to (cursor.getInt(5) == 1),
+        "timeZone" to cursor.getString(6),
+        "description" to cursor.getString(7),
+    )
 }
