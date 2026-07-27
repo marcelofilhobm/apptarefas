@@ -238,12 +238,18 @@ class SyncService {
     }
   }
 
+  /// Onde cai a tarefa quando o Claude nao diz o grupo, ou diz um que nao
+  /// existe.
+  ///
+  /// E o primeiro grupo da tela. Nao ha nome fixo aqui de proposito: os grupos
+  /// sao criados e renomeados pelo usuario, entao qualquer nome cravado no
+  /// codigo viraria mentira no dia em que ele renomear.
   Future<String> _resolveDefaultList() async {
     final lists = await _db.allLists();
-    final casa = lists.where((l) => l.name == 'Tarefas de casa').firstOrNull;
-    if (casa != null) return casa.id;
     if (lists.isNotEmpty) return lists.first.id;
-    return _db.createList('Tarefas de casa');
+    // Sem nenhum grupo nao ha onde por a tarefa, e descartar o que o Claude
+    // mandou seria pior do que criar um grupo.
+    return _db.createList('Tarefas');
   }
 
   // --------------------------------------------------------------- envelope

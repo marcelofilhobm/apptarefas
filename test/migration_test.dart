@@ -108,7 +108,7 @@ void main() {
     final db = AppDatabase.forTesting(v1Database());
     addTearDown(db.close);
 
-    // O seed criaria uma segunda lista "Tarefas de casa" e duas tarefas novas.
+    // O seed criaria os tres grupos padrao por cima dos dados que ja existem.
     expect(await db.allLists(), hasLength(1));
     expect(await db.allTasks(), hasLength(2));
   });
@@ -121,12 +121,14 @@ void main() {
     expect(await db.allLists(), isEmpty);
   });
 
-  test('banco novo nasce na v2 ja com o seed', () async {
+  test('banco novo nasce na v2 ja com os grupos do seed', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
 
-    expect((await db.allLists()).single.name, 'Tarefas de casa');
-    expect(await db.allTasks(), hasLength(2));
-    expect((await db.allTasks()).every((t) => t.origem == 'app'), isTrue);
+    expect(
+      (await db.allLists()).map((l) => l.name),
+      ['Casa', 'Trabalho', 'Faculdade'],
+    );
+    expect(await db.allTasks(), isEmpty);
   });
 }

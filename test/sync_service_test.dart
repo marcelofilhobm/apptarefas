@@ -79,7 +79,7 @@ void main() {
       final payload = readEnvelope()!;
       final semData = payload.tarefas.firstWhere((t) => t.titulo == 'Comprar cimento');
       expect(semData.data, isNull);
-      expect(semData.lista, 'Tarefas de casa');
+      expect(semData.lista, isNotEmpty, reason: 'o grupo vai junto no payload');
     });
 
     test('fica ancorado em 2026-01-01, nao em 31/12/2025', () async {
@@ -158,14 +158,25 @@ void main() {
           reason: 'apagar o evento e o "recebido"');
     });
 
-    test('sem lista cai em Tarefas de casa', () async {
+    test('sem grupo cai no primeiro grupo da tela', () async {
       claudeSends('Sem lista');
       await sync.sync();
 
       final task =
           (await db.allTasks()).firstWhere((t) => t.title == 'Sem lista');
-      final list = await db.findList(task.listId);
-      expect(list!.name, 'Tarefas de casa');
+      // Sem nome cravado: o primeiro grupo e o que estiver la, qualquer que
+      // seja o nome que o usuario tenha dado.
+      expect(task.listId, (await db.allLists()).first.id);
+    });
+
+    test('grupo que nao existe cai no primeiro, sem descartar a tarefa',
+        () async {
+      claudeSends('Grupo errado', extrasJson: '{"lista": "Nao existe"}');
+      await sync.sync();
+
+      final task =
+          (await db.allTasks()).firstWhere((t) => t.title == 'Grupo errado');
+      expect(task.listId, (await db.allLists()).first.id);
     });
 
     test('lista existente pelo nome e respeitada', () async {
