@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Um Calendar Provider de mentira, ligado no lugar do Android de verdade.
 ///
-/// Imita duas coisas que o provider real faz e que importam para nos:
+/// Imita as coisas que o provider real faz e que importam para nos:
 ///
 /// 1. Em evento de dia inteiro ele **forca** `EVENT_TIMEZONE` para UTC e trunca
 ///    `DTSTART`/`DTEND` para a fronteira de dia em UTC. E essa normalizacao que
@@ -11,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 ///    vez de meia-noite UTC.
 /// 2. Ele devolve nulo para um evento apagado, que e o caso de quando o usuario
 ///    remove o evento pelo app do Google Calendar.
+/// 3. Ele pode simplesmente falhar. [failQueries] existe para provar que o app
+///    nao confunde "a consulta falhou" com "o calendario esta vazio".
 class FakeCalendarProvider {
   FakeCalendarProvider({this.hasPermissions = true});
 
@@ -19,8 +21,11 @@ class FakeCalendarProvider {
   bool hasPermissions;
   int permissionRequests = 0;
 
-  /// Quando ligado, o `insert` recusa. Serve para testar caminho de erro.
+  /// Quando ligado, `insert` recusa. Serve para testar caminho de erro.
   bool failWrites = false;
+
+  /// Quando ligado, `queryEvents` lanca — provider indisponivel.
+  bool failQueries = false;
 
   final Map<String, Map<String, Object?>> events = {};
   List<Map<String, Object?>> calendars = [
@@ -38,6 +43,13 @@ class FakeCalendarProvider {
       'isPrimary': false,
       'colorArgb': 0xFF4CAF50,
     },
+    {
+      'id': '9',
+      'name': '[SYNC] Claude',
+      'accountName': 'marcelo@gmail.com',
+      'isPrimary': false,
+      'colorArgb': 0xFF9C27B0,
+    },
   ];
 
   int _nextId = 100;
@@ -50,6 +62,30 @@ class FakeCalendarProvider {
   void uninstall() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
+  }
+
+  /// Coloca um evento no calendario sem passar pelo app, como se tivesse vindo
+  /// da nuvem. E assim que os testes simulam o Claude escrevendo.
+  String seedEvent({
+    required String calendarId,
+    required String title,
+    String? description,
+    required DateTime utcMidnight,
+  }) {
+    final id = (_nextId++).toString();
+    events[id] = {
+      'eventId': id,
+      'calendarId': calendarId,
+      'title': title,
+      'description': description,
+      'startUtcMillis': _truncateToUtcDay(utcMidnight.millisecondsSinceEpoch),
+      'endUtcMillis': _truncateToUtcDay(
+        utcMidnight.add(const Duration(days: 1)).millisecondsSinceEpoch,
+      ),
+      'allDay': true,
+      'timeZone': 'UTC',
+    };
+    return id;
   }
 
   /// A normalizacao do provider real: dia inteiro sempre vira meia-noite UTC.
@@ -73,7 +109,8 @@ class FakeCalendarProvider {
 
       case 'createEvent':
         if (failWrites) {
-          throw PlatformException(code: 'calendar_error', message: 'provider recusou');
+          throw PlatformException(
+              code: 'calendar_error', message: 'provider recusou');
         }
         final id = (_nextId++).toString();
         events[id] = _normalize(args, id);
@@ -83,7 +120,8 @@ class FakeCalendarProvider {
         final id = args['eventId']! as String;
         final existing = events[id];
         if (existing == null) return false;
-        events[id] = _normalize(args, id, calendarId: existing['calendarId'] as String);
+        events[id] =
+            _normalize(args, id, calendarId: existing['calendarId'] as String);
         return true;
 
       case 'deleteEvent':
@@ -91,6 +129,21 @@ class FakeCalendarProvider {
 
       case 'getEvent':
         return events[args['eventId']];
+
+      case 'queryEvents':
+        if (failQueries) {
+          throw PlatformException(
+            code: 'calendar_error',
+            message: 'provider indisponivel',
+          );
+        }
+        final calendarId = args['calendarId']! as String;
+        final from = (args['fromUtcMillis']! as num).toInt();
+        final to = (args['toUtcMillis']! as num).toInt();
+        return events.values.where((e) {
+          final start = e['startUtcMillis']! as int;
+          return e['calendarId'] == calendarId && start >= from && start < to;
+        }).toList();
 
       default:
         throw MissingPluginException(call.method);
@@ -106,8 +159,11 @@ class FakeCalendarProvider {
         'eventId': eventId,
         'calendarId': calendarId ?? args['calendarId'] as String,
         'title': args['title'],
-        'startUtcMillis': _truncateToUtcDay((args['startUtcMillis']! as num).toInt()),
-        'endUtcMillis': _truncateToUtcDay((args['endUtcMillis']! as num).toInt()),
+        'description': args['description'],
+        'startUtcMillis':
+            _truncateToUtcDay((args['startUtcMillis']! as num).toInt()),
+        'endUtcMillis':
+            _truncateToUtcDay((args['endUtcMillis']! as num).toInt()),
         'allDay': true,
         // O provider ignora o que foi mandado e crava UTC.
         'timeZone': 'UTC',

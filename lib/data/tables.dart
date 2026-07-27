@@ -57,8 +57,27 @@ class Tasks extends Table {
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get completedAt => dateTime().nullable()();
 
+  /// 'app' ou 'claude'. So informativo: serve para a UI marcar o que chegou
+  /// pela sincronizacao, e para eu conseguir depurar de onde veio uma tarefa.
+  TextColumn get origem => text().withDefault(const Constant('app'))();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Eventos de entrada que ja viraram tarefa.
+///
+/// O app apaga o evento logo apos importar, entao no caminho feliz esta tabela
+/// nem e consultada. Ela existe para o caminho infeliz: se a exclusao falhar
+/// (sem rede, provider ocupado), o evento continua la e a proxima
+/// sincronizacao o veria de novo. O `eventId` e uma chave exata — diferente de
+/// um hash de titulo+data, ele nao funde duas tarefas propositalmente iguais.
+class ImportedEvents extends Table {
+  TextColumn get eventId => text()();
+  DateTimeColumn get importedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {eventId};
 }
 
 /// Ajustes do app, em chave/valor. Fica no mesmo banco para que o backup leve

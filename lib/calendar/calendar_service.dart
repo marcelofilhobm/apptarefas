@@ -42,6 +42,7 @@ class CalendarEvent {
     required this.startUtcMillis,
     required this.allDay,
     required this.timeZone,
+    this.description,
   });
 
   final String eventId;
@@ -50,6 +51,9 @@ class CalendarEvent {
   final int startUtcMillis;
   final bool allDay;
   final String? timeZone;
+
+  /// Onde mora o payload da sincronizacao com o Claude.
+  final String? description;
 
   /// O dia que este evento representa, pela regra de dia inteiro.
   PlainDate get date => dateFromAllDayStart(startUtcMillis);
@@ -61,6 +65,7 @@ class CalendarEvent {
         startUtcMillis: (map['startUtcMillis']! as num).toInt(),
         allDay: map['allDay'] as bool? ?? false,
         timeZone: map['timeZone'] as String?,
+        description: map['description'] as String?,
       );
 }
 
@@ -143,6 +148,28 @@ class CalendarService {
 
   Future<bool> deleteEvent(String eventId) =>
       _call<bool>('deleteEvent', {'eventId': eventId});
+
+  /// Todos os eventos de um calendario numa janela de dias.
+  ///
+  /// Lanca [CalendarException] se o provider falhar. Quem chama **precisa**
+  /// tratar isso como "nao sei", nunca como "o calendario esta vazio" — e essa
+  /// diferenca que impede o app de recriar o envelope por cima de uma consulta
+  /// que so nao respondeu.
+  Future<List<CalendarEvent>> queryEvents({
+    required String calendarId,
+    required PlainDate from,
+    required PlainDate to,
+  }) async {
+    final raw = await _call<List<Object?>>('queryEvents', {
+      'calendarId': calendarId,
+      'fromUtcMillis': from.toUtcMidnight().millisecondsSinceEpoch,
+      'toUtcMillis': to.toUtcMidnight().millisecondsSinceEpoch,
+    });
+    return raw
+        .cast<Map<Object?, Object?>>()
+        .map(CalendarEvent.fromMap)
+        .toList(growable: false);
+  }
 
   /// Nulo quando o evento nao existe mais no provider.
   Future<CalendarEvent?> getEvent(String eventId) async {
