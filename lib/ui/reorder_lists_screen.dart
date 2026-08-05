@@ -4,6 +4,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/database.dart';
 import '../providers.dart';
 
+/// Cartao elevado enquanto a linha esta na mao, no lugar do decorador padrao
+/// do Flutter — que envolve a linha num Material de cor cheia e faz ela
+/// parecer sumir.
+Widget _arrastandoGrupo(Widget child, int index, Animation<double> animation) {
+  return AnimatedBuilder(
+    animation: animation,
+    builder: (context, child) {
+      final theme = Theme.of(context);
+      final t = Curves.easeInOut.transform(animation.value);
+      return Material(
+        elevation: 6 * t,
+        color: Color.lerp(
+          theme.colorScheme.surface,
+          theme.colorScheme.surfaceContainerHighest,
+          t,
+        ),
+        borderRadius: BorderRadius.circular(12 * t),
+        child: child,
+      );
+    },
+    child: child,
+  );
+}
+
 /// Tela dedicada so para mudar a ordem dos grupos.
 ///
 /// Separada da Home de proposito. Arrastar o cabecalho de um grupo la dentro
@@ -37,6 +61,11 @@ class ReorderListsScreen extends ConsumerWidget {
                 Expanded(
                   child: ReorderableListView.builder(
                     itemCount: lists.length,
+                    proxyDecorator: _arrastandoGrupo,
+                    // A lista inteira responde ao segurar, alem da alca. Aqui
+                    // cada linha e um grupo e so, entao nao ha gesto para
+                    // disputar.
+                    buildDefaultDragHandles: false,
                     // onReorderItem ja entrega o destino corrigido.
                     onReorderItem: (from, to) {
                       final reordenados = [...lists];
@@ -50,25 +79,37 @@ class ReorderListsScreen extends ConsumerWidget {
                       final pendentes = tasks
                           .where((t) => t.listId == list.id && !t.done)
                           .length;
-                      return ListTile(
+                      // Mesmo motivo do _TaskTile: sem um Material proprio a
+                      // linha fica sem fundo assim que e levantada para o
+                      // Overlay do arrasto.
+                      return Material(
                         key: ValueKey(list.id),
-                        leading: Container(
-                          width: 12,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: Color(list.colorArgb),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        title: Text(list.name),
-                        subtitle: Text(
-                          pendentes == 1
-                              ? '1 tarefa pendente'
-                              : '$pendentes tarefas pendentes',
-                        ),
-                        trailing: ReorderableDragStartListener(
+                        color: Theme.of(context).colorScheme.surface,
+                        child: ReorderableDelayedDragStartListener(
                           index: index,
-                          child: const Icon(Icons.drag_handle),
+                          child: ListTile(
+                            leading: Container(
+                              width: 12,
+                              height: 12,
+                              decoration: BoxDecoration(
+                                color: Color(list.colorArgb),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            title: Text(list.name),
+                            subtitle: Text(
+                              pendentes == 1
+                                  ? '1 tarefa pendente'
+                                  : '$pendentes tarefas pendentes',
+                            ),
+                            trailing: ReorderableDragStartListener(
+                              index: index,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 12),
+                                child: Icon(Icons.drag_indicator),
+                              ),
+                            ),
+                          ),
                         ),
                       );
                     },
