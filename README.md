@@ -136,9 +136,10 @@ exporte um backup em **Ajustes → Exportar tarefas**.
   grupo. Ha tambem "recolher tudo / expandir tudo" no topo. Nao existe um
   padrao imposto: quem quiser tudo fechado recolhe tudo uma vez e pronto, quem
   quiser tudo aberto so nao mexe.
-- **Arrastar para ordenar**: segure e arraste uma tarefa para mudar a ordem
-  dentro do grupo, e use "Ordenar grupos" no menu para mudar a ordem entre os
-  grupos. E voce quem decide o que vem primeiro.
+- **Arrastar para ordenar**: cada tarefa movivel tem uma **alca** (⠿) na
+  direita — arraste por ela para mudar a ordem dentro do grupo. Para mudar a
+  ordem entre os grupos, segure o cabecalho de um grupo (ou use "Ordenar
+  grupos" no menu). E voce quem decide o que vem primeiro.
 - **Historico** das concluidas: a tela inicial guarda so as 5 ultimas de cada
   grupo, e o resto fica no historico, com filtro por periodo e por grupo e a
   ordem invertivel.
@@ -341,6 +342,19 @@ arrastadas. Se fossem arrastaveis, soltar uma tarefa normal acima delas faria a
 lista pular de volta no redesenho, porque elas voltariam a subir — e o arrastar
 pareceria quebrado. A regra inteira mora em `lib/ui/task_ordering.dart`,
 separada da tela, e e testada em `test/task_ordering_test.dart`.
+
+### Por que a linha arrastada precisa de `Material` proprio
+
+`ListTile` **nao pinta fundo**: ele conta com o `Material` que vem do Scaffold.
+Enquanto uma linha esta sendo arrastada, ela e levantada para um `Overlay` e
+perde esse ancestral — sem um `Material` com cor explicita no proprio item, a
+tarefa fica transparente ("some" no meio do arrasto) e o fundo padrao do
+Flutter aparece como um bloco claro atras dela.
+
+Por isso `_TaskTile` e as linhas de "Ordenar grupos" envolvem o `ListTile` num
+`Material` colorido, e as duas listas passam um `proxyDecorator` proprio, que
+transforma a linha num cartao elevado enquanto ela esta na mao. Mexer nisso sem
+manter o `Material` traz o defeito de volta.
 
 ### Data guardada como texto, nao como timestamp
 

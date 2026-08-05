@@ -170,14 +170,12 @@ class _TaskBoard extends ConsumerWidget {
       ),
       SliverReorderableList(
         itemCount: moveis.length,
-        itemBuilder: (context, index) {
-          final task = moveis[index];
-          return ReorderableDelayedDragStartListener(
-            key: ValueKey(task.id),
-            index: index,
-            child: _TaskTile(task: task),
-          );
-        },
+        proxyDecorator: _arrastando,
+        itemBuilder: (context, index) => _TaskTile(
+          key: ValueKey(moveis[index].id),
+          task: moveis[index],
+          dragIndex: index,
+        ),
         // onReorderItem ja entrega o destino corrigido para a remocao do item.
         onReorderItem: (from, to) {
           final reordenadas = [...moveis];
@@ -262,6 +260,12 @@ class _ListHeader extends ConsumerWidget {
       onTap: () => ref
           .read(databaseProvider)
           .setListCollapsed(list.id, !list.collapsed),
+      // Segurar o cabecalho leva direto para a tela de ordenar grupos. E onde
+      // a mao vai naturalmente quando se quer mover um grupo — arrastar aqui
+      // mesmo nao da, porque o gesto ja e das tarefas.
+      onLongPress: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const ReorderListsScreen()),
+      ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 20, 4, 6),
         child: Row(
@@ -539,66 +543,122 @@ class _Faded extends StatelessWidget {
 }
 
 class _TaskTile extends ConsumerWidget {
-  const _TaskTile({required this.task});
+  const _TaskTile({super.key, required this.task, this.dragIndex});
 
   final Task task;
+
+  /// Posicao na lista arrastavel. Nulo quando a tarefa nao pode ser movida —
+  /// concluidas e as que exigem atencao hoje.
+  final int? dragIndex;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final overdue = isOverdue(task.dueDate, done: task.done);
 
-    return ListTile(
-      leading: Checkbox(
+    // O Material com cor explicita e obrigatorio, nao e enfeite. ListTile nao
+    // pinta fundo proprio: ele conta com o Material do Scaffold. Ao arrastar,
+    // o item e levantado para um Overlay e perde esse ancestral — sem um
+    // Material aqui a tarefa fica transparente ("some") e o fundo padrao do
+    // Flutter aparece como um bloco claro atras dela.
+    return Material(
+      color: theme.colorScheme.surface,
+      child: ListTile(
+        leading: Checkbox(
         value: task.done,
-        onChanged: (value) async {
-          final outcome =
-              await ref.read(taskActionsProvider).setDone(task.id, value!);
-          if (context.mounted) showMirrorOutcome(context, outcome);
-        },
-      ),
-      title: Text(
-        task.title,
-        style: task.done
-            ? TextStyle(
-                decoration: TextDecoration.lineThrough,
-                color: theme.colorScheme.outline,
-              )
-            : null,
-      ),
-      subtitle: task.dueDate == null
-          // Tarefa sem data nao ganha aviso nenhum: e um estado normal.
-          ? null
-          : Row(
-              children: [
-                Icon(
-                  task.calendarEventId != null
-                      ? Icons.event_available_outlined
-                      : Icons.event_outlined,
-                  size: 14,
-                  color: overdue
-                      ? theme.colorScheme.error
-                      : theme.colorScheme.outline,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  dueDateLabel(task.dueDate!),
-                  style: theme.textTheme.bodySmall?.copyWith(
+          onChanged: (value) async {
+            final outcome =
+                await ref.read(taskActionsProvider).setDone(task.id, value!);
+            if (context.mounted) showMirrorOutcome(context, outcome);
+          },
+        ),
+        title: Text(
+          task.title,
+          style: task.done
+              ? TextStyle(
+                  decoration: TextDecoration.lineThrough,
+                  color: theme.colorScheme.outline,
+                )
+              : null,
+        ),
+        subtitle: task.dueDate == null
+            // Tarefa sem data nao ganha aviso nenhum: e um estado normal.
+            ? null
+            : Row(
+                children: [
+                  Icon(
+                    task.calendarEventId != null
+                        ? Icons.event_available_outlined
+                        : Icons.event_outlined,
+                    size: 14,
                     color: overdue
                         ? theme.colorScheme.error
                         : theme.colorScheme.outline,
-                    fontWeight: overdue ? FontWeight.w600 : null,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    dueDateLabel(task.dueDate!),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: overdue
+                          ? theme.colorScheme.error
+                          : theme.colorScheme.outline,
+                      fontWeight: overdue ? FontWeight.w600 : null,
+                    ),
+                  ),
+                ],
+              ),
+        // Alca visivel em vez de segurar-e-adivinhar. O alvo tem 48px, que e o
+        // minimo de area tocavel do Material — a versao anterior nao tinha
+        // ponto nenhum para mirar.
+        trailing: dragIndex == null
+            ? null
+            : ReorderableDragStartListener(
+                index: dragIndex!,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Icon(
+                    Icons.drag_indicator,
+                    color: theme.colorScheme.outlineVariant,
                   ),
                 ),
-              ],
-            ),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => TaskEditScreen(taskId: task.id),
+              ),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => TaskEditScreen(taskId: task.id),
+          ),
         ),
       ),
     );
   }
+}
+
+/// Como a linha aparece enquanto esta sendo arrastada.
+///
+/// Sem isto o Flutter usa o decorador padrao, que envolve a linha num Material
+/// de cor de tela cheia e faz o item parecer sumir. Aqui ela vira um cartao
+/// elevado e levemente maior, entao da para ver o que esta na mao.
+Widget _arrastando(Widget child, int index, Animation<double> animation) {
+  return AnimatedBuilder(
+    animation: animation,
+    builder: (context, child) {
+      final theme = Theme.of(context);
+      final t = Curves.easeInOut.transform(animation.value);
+      return Transform.scale(
+        scale: 1 + 0.02 * t,
+        child: Material(
+          elevation: 6 * t,
+          color: Color.lerp(
+            theme.colorScheme.surface,
+            theme.colorScheme.surfaceContainerHighest,
+            t,
+          ),
+          borderRadius: BorderRadius.circular(12 * t),
+          child: child,
+        ),
+      );
+    },
+    child: child,
+  );
 }
 
 class _Message extends StatelessWidget {
