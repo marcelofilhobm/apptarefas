@@ -27,6 +27,13 @@ class TaskLists extends Table {
   /// Calendario destino padrao desta lista. Nulo = usar o padrao global.
   TextColumn get calendarId => text().nullable()();
 
+  /// Grupo recolhido na Home, mostrando so o cabecalho.
+  ///
+  /// Fica por grupo e e lembrado entre aberturas, de proposito: e assim que o
+  /// proprio uso vira a preferencia. Quem quiser tudo recolhido por padrao usa
+  /// "recolher tudo" uma vez e nao mexe mais.
+  BoolColumn get collapsed => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 }
@@ -60,6 +67,13 @@ class Tasks extends Table {
   /// 'app' ou 'claude'. So informativo: serve para a UI marcar o que chegou
   /// pela sincronizacao, e para eu conseguir depurar de onde veio uma tarefa.
   TextColumn get origem => text().withDefault(const Constant('app'))();
+
+  /// Posicao escolhida a mao dentro do grupo, arrastando na Home.
+  ///
+  /// Manda na ordem da lista. A unica excecao e a tarefa vencida ou que vence
+  /// hoje, que sobe para o topo do grupo mesmo assim — sem isso, um prazo
+  /// arrastado para o fim sumiria de vista justamente no dia dele.
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
 
   @override
   Set<Column<Object>> get primaryKey => {id};

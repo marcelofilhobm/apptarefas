@@ -132,6 +132,16 @@ exporte um backup em **Ajustes → Exportar tarefas**.
 - **Uma agenda por grupo** (em Ajustes): cada grupo pode mandar seus eventos
   para uma agenda diferente do Google — trabalho numa, casa noutra. Quem nao
   escolher usa o calendario padrao.
+- **Recolher grupo**: tocar no cabecalho recolhe e expande, e o app lembra por
+  grupo. Ha tambem "recolher tudo / expandir tudo" no topo. Nao existe um
+  padrao imposto: quem quiser tudo fechado recolhe tudo uma vez e pronto, quem
+  quiser tudo aberto so nao mexe.
+- **Arrastar para ordenar**: segure e arraste uma tarefa para mudar a ordem
+  dentro do grupo, e use "Ordenar grupos" no menu para mudar a ordem entre os
+  grupos. E voce quem decide o que vem primeiro.
+- **Historico** das concluidas: a tela inicial guarda so as 5 ultimas de cada
+  grupo, e o resto fica no historico, com filtro por periodo e por grupo e a
+  ordem invertivel.
 - **Reconciliar** (em Ajustes): varre tudo e conserta evento que faltou ou que
   sobrou — util se voce apagou algo direto no app do Google Calendar.
 - **Exportar / importar** um `.json` com tudo, para nao depender de um aparelho
@@ -320,6 +330,18 @@ porque o provider normaliza valores por conta propria. Isso esta em
 `MirrorService._verify`, e os testes usam um provider falso que **imita a
 truncagem do Android** para provar que os valores gravados sobrevivem a ela.
 
+### Ordem manual, com uma excecao
+
+A posicao que voce arrasta manda na ordem da lista. A unica excecao e a tarefa
+**vencida ou que vence hoje**, que sobe para o topo do grupo mesmo assim — sem
+isso, um prazo arrastado para o fim sumiria de vista justamente no dia dele.
+
+Como consequencia, essas tarefas urgentes aparecem no topo **sem** poder ser
+arrastadas. Se fossem arrastaveis, soltar uma tarefa normal acima delas faria a
+lista pular de volta no redesenho, porque elas voltariam a subir — e o arrastar
+pareceria quebrado. A regra inteira mora em `lib/ui/task_ordering.dart`,
+separada da tela, e e testada em `test/task_ordering_test.dart`.
+
 ### Data guardada como texto, nao como timestamp
 
 `dueDate` e um `PlainDate` (ano, mes, dia) gravado como o texto `yyyy-MM-dd`.
@@ -365,11 +387,19 @@ flutter build apk --release
 # sai em build/app/outputs/flutter-apk/app-release.apk
 ```
 
-Migracoes: o schema esta na **versao 2** (a v2 trouxe `Task.origem` e a tabela
-`ImportedEvents`, da sincronizacao com o Claude). Ao mudar qualquer tabela, suba
-o `schemaVersion` em `lib/data/database.dart` e escreva o `onUpgrade` — senao o
-app quebra ao abrir um banco antigo. `test/migration_test.dart` monta um banco
-v1 de verdade e abre por cima dele, justamente para pegar isso.
+Migracoes: o schema esta na **versao 3**.
+
+- v2 trouxe `Task.origem` e a tabela `ImportedEvents`, da sincronizacao com o
+  Claude.
+- v3 trouxe `Task.sortOrder` (a ordem manual) e `TaskList.collapsed`. A
+  migracao **preenche** o `sortOrder` de tudo que ja existia, na mesma ordem em
+  que as tarefas ja apareciam na tela; sem isso, quem atualizasse veria a lista
+  embaralhada.
+
+Ao mudar qualquer tabela, suba o `schemaVersion` em `lib/data/database.dart` e
+escreva o `onUpgrade` — senao o app quebra ao abrir um banco antigo.
+`test/migration_test.dart` monta bancos v1 e v2 de verdade e abre por cima
+deles, justamente para pegar isso.
 
 ---
 

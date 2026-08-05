@@ -50,7 +50,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -64,12 +64,38 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(tasks, tasks.origem);
             await m.createTable(importedEvents);
           }
+          if (from < 3) {
+            // Ordem manual das tarefas e grupo recolhido.
+            await m.addColumn(tasks, tasks.sortOrder);
+            await m.addColumn(taskLists, taskLists.collapsed);
+            await _backfillSortOrder();
+          }
         },
         beforeOpen: (details) async {
           // Sem isto o SQLite ignora o ON DELETE CASCADE de Tasks.listId.
           await customStatement('PRAGMA foreign_keys = ON');
         },
       );
+
+  /// Da a cada tarefa existente uma posicao inicial, na mesma ordem em que ela
+  /// ja aparecia na tela antes desta versao.
+  ///
+  /// Sem isto todas as tarefas ficariam com `sortOrder = 0` e a ordem da lista
+  /// viraria o que o SQLite devolvesse — ou seja, quem atualiza o app veria as
+  /// tarefas embaralhadas.
+  Future<void> _backfillSortOrder() async {
+    await customStatement('''
+      UPDATE tasks SET sort_order = (
+        SELECT posicao FROM (
+          SELECT id, ROW_NUMBER() OVER (
+            PARTITION BY list_id
+            ORDER BY due_date IS NULL, due_date, created_at
+          ) - 1 AS posicao
+          FROM tasks
+        ) AS ordenadas WHERE ordenadas.id = tasks.id
+      )
+    ''');
+  }
 
   /// Estado inicial de um banco novo: os grupos mais comuns, vazios.
   ///
@@ -144,11 +170,12 @@ class AppDatabase extends _$AppDatabase {
 
   // --------------------------------------------------------------- tarefas
 
+  /// Ordenadas pela posicao escolhida a mao. Quem decide o que sobe para o topo
+  /// por causa de prazo e a Home, em `ordenarPendentes`, e nao o banco — assim
+  /// a regra fica num lugar so e da para testar sem abrir a tela.
   Stream<List<Task>> watchTasks() => (select(tasks)
         ..orderBy([
-          (t) => OrderingTerm(expression: t.done),
-          (t) => OrderingTerm(expression: t.dueDate.isNull()),
-          (t) => OrderingTerm(expression: t.dueDate),
+          (t) => OrderingTerm(expression: t.sortOrder),
           (t) => OrderingTerm(expression: t.createdAt),
         ]))
       .watch();
@@ -195,9 +222,81 @@ class AppDatabase extends _$AppDatabase {
         dueDate: Value(dueDate),
         createdAt: DateTime.now(),
         origem: Value(origem),
+        // Entra no fim do grupo. Subir sozinha para o topo atropelaria a ordem
+        // que o usuario montou.
+        sortOrder: Value(await _nextSortOrder(listId)),
       ),
     );
     return id;
+  }
+
+  Future<int> _nextSortOrder(String listId) async {
+    final max = await (selectOnly(tasks)
+          ..addColumns([tasks.sortOrder.max()])
+          ..where(tasks.listId.equals(listId)))
+        .map((row) => row.read(tasks.sortOrder.max()))
+        .getSingleOrNull();
+    return (max ?? -1) + 1;
+  }
+
+  /// Grava a nova ordem de um grupo. [orderedIds] vem da tela, ja na ordem
+  /// final.
+  Future<void> reorderTasks(List<String> orderedIds) async {
+    await batch((b) {
+      for (final (index, id) in orderedIds.indexed) {
+        b.update(
+          tasks,
+          TasksCompanion(sortOrder: Value(index)),
+          where: (t) => t.id.equals(id),
+        );
+      }
+    });
+  }
+
+  Future<void> reorderLists(List<String> orderedIds) async {
+    await batch((b) {
+      for (final (index, id) in orderedIds.indexed) {
+        b.update(
+          taskLists,
+          TaskListsCompanion(sortOrder: Value(index)),
+          where: (l) => l.id.equals(id),
+        );
+      }
+    });
+  }
+
+  Future<void> setListCollapsed(String id, bool collapsed) =>
+      (update(taskLists)..where((l) => l.id.equals(id)))
+          .write(TaskListsCompanion(collapsed: Value(collapsed)));
+
+  Future<void> setAllListsCollapsed(bool collapsed) =>
+      update(taskLists).write(TaskListsCompanion(collapsed: Value(collapsed)));
+
+  /// Concluidas, para a tela de historico.
+  ///
+  /// [since] corta pelo tempo, [listId] por grupo, e [newestFirst] inverte a
+  /// ordem. Tarefa concluida antes desta versao pode nao ter `completedAt`;
+  /// nesse caso ela cai para o fim em vez de sumir da tela.
+  Future<List<Task>> completedTasks({
+    DateTime? since,
+    String? listId,
+    bool newestFirst = true,
+  }) {
+    final query = select(tasks)..where((t) => t.done.equals(true));
+    if (since != null) {
+      query.where((t) => t.completedAt.isBiggerOrEqualValue(since));
+    }
+    if (listId != null) {
+      query.where((t) => t.listId.equals(listId));
+    }
+    query.orderBy([
+      (t) => OrderingTerm(
+            expression: t.completedAt,
+            mode: newestFirst ? OrderingMode.desc : OrderingMode.asc,
+            nulls: NullsOrder.last,
+          ),
+    ]);
+    return query.get();
   }
 
   /// Tarefas em aberto, que sao as unicas que entram no envelope. O que ja foi
