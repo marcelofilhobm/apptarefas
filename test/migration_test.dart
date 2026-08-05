@@ -121,7 +121,7 @@ void main() {
     expect(await db.allLists(), isEmpty);
   });
 
-  test('banco novo nasce na v2 ja com os grupos do seed', () async {
+  test('banco novo nasce na v3 ja com os grupos do seed', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
 
@@ -130,5 +130,89 @@ void main() {
       ['Casa', 'Trabalho', 'Faculdade'],
     );
     expect(await db.allTasks(), isEmpty);
+    expect((await db.allLists()).every((l) => !l.collapsed), isTrue,
+        reason: 'grupo novo nasce aberto');
+  });
+
+  group('migracao para a v3', () {
+    test('grupo existente nasce expandido', () async {
+      final db = AppDatabase.forTesting(v1Database());
+      addTearDown(db.close);
+
+      expect((await db.allLists()).every((l) => !l.collapsed), isTrue);
+    });
+
+    test('as tarefas ganham posicao na ordem em que ja apareciam', () async {
+      // Antes da v3 a tela ordenava por data (nulas por ultimo) e depois por
+      // criacao. Quem atualiza nao pode ver as tarefas embaralhadas, entao a
+      // migracao congela exatamente essa ordem em sort_order.
+      final db = AppDatabase.forTesting(
+        NativeDatabase.memory(setup: (raw) {
+          raw.execute('''
+            CREATE TABLE task_lists (
+              id TEXT NOT NULL, name TEXT NOT NULL, color_argb INTEGER NOT NULL,
+              sort_order INTEGER NOT NULL, calendar_id TEXT NULL,
+              PRIMARY KEY (id))''');
+          // Schema da v2: ja tem `origem` e a tabela de eventos importados.
+          raw.execute('''
+            CREATE TABLE tasks (
+              id TEXT NOT NULL,
+              list_id TEXT NOT NULL REFERENCES task_lists(id) ON DELETE CASCADE,
+              title TEXT NOT NULL, notes TEXT NULL,
+              done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+              due_date TEXT NULL, calendar_id TEXT NULL,
+              calendar_event_id TEXT NULL, created_at INTEGER NOT NULL,
+              completed_at INTEGER NULL,
+              origem TEXT NOT NULL DEFAULT 'app',
+              PRIMARY KEY (id))''');
+          raw.execute('''
+            CREATE TABLE app_settings (
+              key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (key))''');
+          raw.execute('''
+            CREATE TABLE imported_events (
+              event_id TEXT NOT NULL, imported_at INTEGER NOT NULL,
+              PRIMARY KEY (event_id))''');
+          raw.execute(
+            "INSERT INTO task_lists VALUES ('l1', 'Casa', 1, 0, NULL)",
+          );
+          raw.execute(
+            "INSERT INTO task_lists VALUES ('l2', 'Trabalho', 2, 1, NULL)",
+          );
+          // Inseridas fora de ordem de proposito.
+          raw.execute("INSERT INTO tasks VALUES ('sem-data', 'l1', 'c', NULL, "
+              "0, NULL, NULL, NULL, 1700000000, NULL, 'app')");
+          raw.execute("INSERT INTO tasks VALUES ('depois', 'l1', 'b', NULL, "
+              "0, '2026-09-01', NULL, NULL, 1700000001, NULL, 'app')");
+          raw.execute("INSERT INTO tasks VALUES ('antes', 'l1', 'a', NULL, "
+              "0, '2026-08-01', NULL, NULL, 1700000002, NULL, 'app')");
+          // Outro grupo numera do zero de novo.
+          raw.execute("INSERT INTO tasks VALUES ('outro', 'l2', 'x', NULL, "
+              "0, NULL, NULL, NULL, 1700000003, NULL, 'app')");
+          raw.execute('PRAGMA user_version = 2');
+        }),
+      );
+      addTearDown(db.close);
+
+      final porId = {for (final t in await db.allTasks()) t.id: t};
+      expect(porId['antes']!.sortOrder, 0);
+      expect(porId['depois']!.sortOrder, 1);
+      expect(porId['sem-data']!.sortOrder, 2,
+          reason: 'sem data ficava por ultimo antes da v3');
+      expect(porId['outro']!.sortOrder, 0,
+          reason: 'a numeracao recomeca em cada grupo');
+    });
+
+    test('pular direto da v1 para a v3 tambem funciona', () async {
+      final db = AppDatabase.forTesting(v1Database());
+      addTearDown(db.close);
+
+      final tasks = await db.allTasks();
+      expect(tasks, hasLength(2));
+      expect(tasks.every((t) => t.origem == 'app'), isTrue);
+      // t2 tem data e t1 nao, entao t2 vem primeiro.
+      final porId = {for (final t in tasks) t.id: t};
+      expect(porId['t2']!.sortOrder, 0);
+      expect(porId['t1']!.sortOrder, 1);
+    });
   });
 }

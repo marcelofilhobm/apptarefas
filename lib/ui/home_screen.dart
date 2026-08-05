@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_time.dart';
+import '../core/plain_date.dart';
 import '../data/database.dart';
 import '../providers.dart';
 import '../task_actions.dart';
 import 'date_label.dart';
+import 'history_screen.dart';
 import 'mirror_feedback.dart';
+import 'reorder_lists_screen.dart';
 import 'settings_screen.dart';
 import 'task_edit_screen.dart';
+import 'task_ordering.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -21,17 +26,49 @@ class HomeScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Tarefas'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.create_new_folder_outlined),
-            tooltip: 'Novo grupo',
-            onPressed: () => createList(context, ref),
-          ),
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Ajustes',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+          if (lists.value case final rows? when rows.isNotEmpty)
+            IconButton(
+              // Um botao so, que alterna. Se ha qualquer grupo aberto, recolhe
+              // todos; se ja esta tudo recolhido, expande.
+              icon: Icon(
+                rows.every((l) => l.collapsed)
+                    ? Icons.unfold_more
+                    : Icons.unfold_less,
+              ),
+              tooltip: rows.every((l) => l.collapsed)
+                  ? 'Expandir tudo'
+                  : 'Recolher tudo',
+              onPressed: () => ref
+                  .read(databaseProvider)
+                  .setAllListsCollapsed(!rows.every((l) => l.collapsed)),
             ),
+          IconButton(
+            icon: const Icon(Icons.history),
+            tooltip: 'Historico',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const HistoryScreen()),
+            ),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Mais',
+            onSelected: (value) => switch (value) {
+              'novo' => createList(context, ref),
+              'ordenar' => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ReorderListsScreen(),
+                  ),
+                ),
+              _ => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SettingsScreen(),
+                  ),
+                ),
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'novo', child: Text('Novo grupo')),
+              PopupMenuItem(value: 'ordenar', child: Text('Ordenar grupos')),
+              PopupMenuItem(value: 'ajustes', child: Text('Ajustes')),
+            ],
           ),
         ],
       ),
@@ -70,60 +107,143 @@ Future<void> openNewTaskIn(BuildContext context, String listId) =>
       ),
     );
 
-class _TaskBoard extends StatelessWidget {
+class _TaskBoard extends ConsumerWidget {
   const _TaskBoard({required this.lists, required this.tasks});
 
   final List<TaskList> lists;
   final List<Task> tasks;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (lists.isEmpty) return const _NoLists();
 
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 96),
-      children: [
-        for (final list in lists) ..._sectionFor(context, list),
+    final hoje = today();
+    return CustomScrollView(
+      slivers: [
+        for (final list in lists) ..._sectionFor(context, ref, list, hoje),
+        const SliverToBoxAdapter(child: SizedBox(height: 96)),
       ],
     );
   }
 
-  List<Widget> _sectionFor(BuildContext context, TaskList list) {
-    final mine = tasks.where((t) => t.listId == list.id).toList();
+  List<Widget> _sectionFor(
+    BuildContext context,
+    WidgetRef ref,
+    TaskList list,
+    PlainDate hoje,
+  ) {
+    final doGrupo = tasks.where((t) => t.listId == list.id).toList();
+    final pendentes = ordenarPendentes(doGrupo, hoje);
+
+    final header = SliverToBoxAdapter(
+      child: _ListHeader(list: list, pendingCount: pendentes.length),
+    );
+    if (list.collapsed) return [header];
+
     // Grupo vazio continua na tela. Escondendo ele, quem acabou de criar um
     // grupo novo nao veria nada acontecer e acharia que a criacao falhou.
-    if (mine.isEmpty) {
+    if (doGrupo.isEmpty) {
       return [
-        _ListHeader(list: list, pendingCount: 0),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(36, 0, 16, 8),
-          child: _Faded('Nenhuma tarefa aqui ainda.'),
+        header,
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(36, 0, 16, 8),
+            child: _Faded('Nenhuma tarefa aqui ainda.'),
+          ),
         ),
       ];
     }
 
-    final pending = mine.where((t) => !t.done).toList();
-    final done = mine.where((t) => t.done).toList();
+    // As que exigem atencao ficam fixas no topo e nao sao arrastaveis. Se
+    // fossem, soltar uma tarefa normal acima delas faria a lista pular de
+    // volta no redesenho, porque elas voltariam a subir — o arrastar
+    // pareceria quebrado.
+    final fixas = pendentes.where((t) => exigeAtencao(t, hoje)).toList();
+    final moveis = pendentes.where((t) => !exigeAtencao(t, hoje)).toList();
+    final concluidas = ordenarConcluidas(doGrupo);
 
     return [
-      _ListHeader(list: list, pendingCount: pending.length),
-      for (final task in pending) _TaskTile(task: task),
-      if (done.isNotEmpty)
-        // Concluidas ficam recolhidas no fim da lista, fora do caminho.
-        Theme(
-          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-          child: ExpansionTile(
-            tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-            title: Text(
-              'Concluidas (${done.length})',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.outline,
-                  ),
-            ),
-            children: [for (final task in done) _TaskTile(task: task)],
-          ),
+      header,
+      SliverList.builder(
+        itemCount: fixas.length,
+        itemBuilder: (context, index) => _TaskTile(task: fixas[index]),
+      ),
+      SliverReorderableList(
+        itemCount: moveis.length,
+        itemBuilder: (context, index) {
+          final task = moveis[index];
+          return ReorderableDelayedDragStartListener(
+            key: ValueKey(task.id),
+            index: index,
+            child: _TaskTile(task: task),
+          );
+        },
+        // onReorderItem ja entrega o destino corrigido para a remocao do item.
+        onReorderItem: (from, to) {
+          final reordenadas = [...moveis];
+          reordenadas.insert(to, reordenadas.removeAt(from));
+          ref
+              .read(databaseProvider)
+              .reorderTasks([for (final t in reordenadas) t.id]);
+        },
+      ),
+      if (concluidas.isNotEmpty)
+        SliverToBoxAdapter(
+          child: _CompletedSection(concluidas: concluidas, list: list),
         ),
     ];
+  }
+}
+
+/// As concluidas do grupo, recolhidas e limitadas as mais recentes.
+///
+/// O corte existe para a Home nao virar um deposito: depois de alguns meses de
+/// uso, mostrar tudo aqui empurraria os grupos seguintes para fora da tela. O
+/// resto continua inteiro no historico.
+class _CompletedSection extends StatelessWidget {
+  const _CompletedSection({required this.concluidas, required this.list});
+
+  final List<Task> concluidas;
+  final TaskList list;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final visiveis = concluidas.take(concluidasNaHome).toList();
+    final escondidas = concluidas.length - visiveis.length;
+
+    return Theme(
+      data: theme.copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+        title: Text(
+          escondidas == 0
+              ? 'Concluidas (${concluidas.length})'
+              : 'Concluidas (ultimas ${visiveis.length} de ${concluidas.length})',
+          style: theme.textTheme.bodyMedium
+              ?.copyWith(color: theme.colorScheme.outline),
+        ),
+        children: [
+          for (final task in visiveis) _TaskTile(task: task),
+          if (escondidas > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.history, size: 18),
+                  label: Text('Ver as outras $escondidas no historico'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => HistoryScreen(initialListId: list.id),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 
@@ -136,53 +256,66 @@ class _ListHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 4, 6),
-      child: Row(
-        children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(
-              color: Color(list.colorArgb),
-              shape: BoxShape.circle,
+    return InkWell(
+      // O cabecalho inteiro recolhe e expande: alvo grande, sem precisar
+      // acertar a setinha.
+      onTap: () => ref
+          .read(databaseProvider)
+          .setListCollapsed(list.id, !list.collapsed),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 20, 4, 6),
+        child: Row(
+          children: [
+            Icon(
+              list.collapsed ? Icons.chevron_right : Icons.expand_more,
+              size: 20,
+              color: theme.colorScheme.outline,
             ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              list.name,
-              style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.w600),
+            const SizedBox(width: 4),
+            Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: Color(list.colorArgb),
+                shape: BoxShape.circle,
+              ),
             ),
-          ),
-          Text(
-            '$pendingCount',
-            style: theme.textTheme.labelMedium
-                ?.copyWith(color: theme.colorScheme.outline),
-          ),
-          IconButton(
-            icon: const Icon(Icons.add, size: 20),
-            tooltip: 'Nova tarefa em ${list.name}',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => openNewTaskIn(context, list.id),
-          ),
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert, size: 20),
-            tooltip: 'Opcoes do grupo',
-            onSelected: (value) {
-              if (value == 'rename') {
-                _rename(context, ref);
-              } else {
-                _delete(context, ref);
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: 'rename', child: Text('Renomear e cor')),
-              PopupMenuItem(value: 'delete', child: Text('Apagar grupo')),
-            ],
-          ),
-        ],
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                list.name,
+                style: theme.textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+            Text(
+              '$pendingCount',
+              style: theme.textTheme.labelMedium
+                  ?.copyWith(color: theme.colorScheme.outline),
+            ),
+            IconButton(
+              icon: const Icon(Icons.add, size: 20),
+              tooltip: 'Nova tarefa em ${list.name}',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => openNewTaskIn(context, list.id),
+            ),
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert, size: 20),
+              tooltip: 'Opcoes do grupo',
+              onSelected: (value) {
+                if (value == 'rename') {
+                  _rename(context, ref);
+                } else {
+                  _delete(context, ref);
+                }
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(value: 'rename', child: Text('Renomear e cor')),
+                PopupMenuItem(value: 'delete', child: Text('Apagar grupo')),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
