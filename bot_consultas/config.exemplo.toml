@@ -1,0 +1,78 @@
+# Copie este arquivo para config.toml e preencha com os seus dados.
+# O config.toml NÃO vai para o GitHub (está no .gitignore).
+
+[conta]
+url_painel = "https://cbmerj.rj.gov.br/agendamento/index.php/painel"
+# Opcional. Se preencher, o bot faz login sozinho quando a sessão cair.
+# Se deixar vazio (ou se o site tiver captcha), ele te avisa e abre a janela
+# para você logar.
+usuario = ""
+senha = ""
+
+[contato]
+# Valores usados nos campos do formulário de marcação. O bot acha o campo
+# pelo nome/rótulo: "telefone" também serve para Celular/Fone/WhatsApp.
+telefone = "(21) 99999-9999"
+email = "seu.email@exemplo.com"
+# observacao = "Retorno"
+
+[bot]
+marcar_automaticamente = false   # comece com false (só avisa). Depois do teste, mude para true.
+mostrar_navegador = false        # true = você vê o navegador trabalhando
+intervalo_segundos = 60          # tempo entre olhadas durante o dia
+intervalo_madrugada_segundos = 30
+madrugada_inicio = "23:00"       # quando costumam abrir as vagas
+madrugada_fim = "06:00"
+# (o mínimo é 20s: olhar mais rápido que isso pode fazer o site bloquear a conta)
+
+[avisos]
+som = true
+# Celular, jeito mais fácil: instale o app "ntfy" (Android/iPhone), toque em +
+# e assine um tópico com um nome difícil de adivinhar, igual ao daqui de baixo.
+# Os avisos com prioridade máxima tocam mesmo com o celular no silencioso
+# (ative isso nas configurações do app).
+ntfy_topico = ""                 # ex.: "consultas-familia-k93hx27q"
+# Ou Telegram (opcional): token do seu bot (fale com o @BotFather) e o seu chat_id.
+telegram_token = ""
+telegram_chat_id = ""
+
+# Um bloco [[pedido]] por consulta que você quer. Copie e cole quantos quiser.
+# Os nomes têm que aparecer na tela do site (maiúscula/acento tanto faz).
+[[pedido]]
+paciente = "MARIA DA SILVA"
+especialidade = "CARDIOLOGIA"
+medico = ""                                    # opcional: parte do nome do médico
+dias_semana = ["seg", "ter", "qua", "qui", "sex"]   # [] = qualquer dia
+horario_de = "07:00"
+horario_ate = "12:00"
+data_de = ""                                   # opcional, "dd/mm/aaaa"
+data_ate = ""                                  # opcional, "dd/mm/aaaa"
+
+[[pedido]]
+paciente = "JOAO DA SILVA"
+especialidade = "ORTOPEDIA"
+dias_semana = []
+horario_de = "13:00"
+horario_ate = "18:00"
+
+[site]
+# O caminho, a partir do painel, até a tela que mostra os horários.
+# ESTE É UM PALPITE: depois de rodar o explorar.py e mandar o resumo, ele é
+# ajustado para o site de verdade. Tipos de passo:
+#   {escolher = "texto"}                 escolhe numa lista a opção com esse texto
+#                                        (ou clica num cartão/link com esse texto)
+#   {escolher = "texto", em = "Data"}    só na lista cujo rótulo/nome tem "Data"
+#   {clicar = "Pesquisar"}               clica no botão/link com esse texto
+#   {clicar_seletor = "css"}             clica no elemento do seletor CSS
+#   {preencher = "rótulo", valor = "x"}  digita num campo
+#   {ir = "url"}                         abre um endereço
+#   {esperar = 2}                        espera 2 segundos
+#   {varrer = "Data"}                    olha cada opção da lista "Data", uma por vez
+#   {varrer_cliques = "css"}             clica em cada elemento do seletor, um por vez
+#   opcional = true                      não é erro se o passo falhar
+# {paciente}, {especialidade} e {medico} viram os valores do pedido.
+passos = [
+  {escolher = "{paciente}", opcional = true},
+  {escolher = "{especialidade}"},
+  {clicar = "Pesquisar", opcional = true},
+]

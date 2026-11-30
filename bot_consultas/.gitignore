@@ -1,0 +1,7 @@
+# Dados pessoais e do navegador: nunca vão para o GitHub
+config.toml
+perfil_navegador/
+capturas/
+logs/
+estado.json
+__pycache__/
