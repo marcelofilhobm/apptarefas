@@ -38,7 +38,7 @@ terminal e aperte ENTER. No fim, digite `fim` e ENTER.
 Isso cria a pasta `capturas`. Mande para o Claude os arquivos
 **`resumo.md`** e **`rede.txt`**: são texto e saem com CPF e senha escondidos.
 Com eles, os `passos` do `[site]` no `config.toml` são ajustados para o site
-de verdade. O login também fica salvo para o bot usar.
+de verdade.
 
 ## 3. Avisos no celular
 
@@ -51,7 +51,31 @@ o som para prioridade máxima mesmo no silencioso. Para testar:
 python bot.py --testar-aviso
 ```
 
-## 4. Rodar
+## 4. Sessão que cai de madrugada e o "não sou um robô"
+
+O bot olha o site a cada 30–60 s, o que costuma manter a sessão viva. No login,
+ele marca "manter conectado" se o site tiver essa opção. Se mesmo assim a
+sessão cair:
+
+1. ele abre a janela do site no PC e deixa usuário e senha preenchidos
+   (por isso `usuario` e `senha` precisam estar no `config.toml`);
+2. manda no celular **"preciso de você"**, repetindo a cada 5 min;
+3. você clica no "não sou um robô" e mais nada. Assim que o captcha fica
+   resolvido, o bot aperta Entrar sozinho, avisa "logado de novo" e volta a vigiar.
+
+O bot não tenta passar pelo captcha sozinho. O captcha existe para barrar
+robôs, e tentar enganá-lo pode bloquear a sua conta. Para clicar de longe,
+instale o **Chrome Remote Desktop** (grátis):
+
+- no PC: abra https://remotedesktop.google.com/access, clique em
+  "Configurar acesso remoto", instale e crie um PIN;
+- no celular: instale o app "Chrome Remote Desktop", entre com a mesma conta
+  Google, toque no seu PC e no PIN, e clique na caixinha.
+
+Configure o Windows para não suspender: Configurações → Sistema → Energia →
+"Suspender" = Nunca (com o PC na tomada).
+
+## 5. Rodar
 
 ```
 python bot.py --uma-vez     # olha uma vez e mostra o que achou (teste)

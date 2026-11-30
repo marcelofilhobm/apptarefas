@@ -3,9 +3,10 @@
 
 [conta]
 url_painel = "https://cbmerj.rj.gov.br/agendamento/index.php/painel"
-# Opcional. Se preencher, o bot faz login sozinho quando a sessão cair.
-# Se deixar vazio (ou se o site tiver captcha), ele te avisa e abre a janela
-# para você logar.
+# Preencha! O navegador do bot é separado do seu Chrome e não vê as senhas
+# salvas nele. Com isto, quando a sessão cair, o bot já deixa tudo preenchido
+# e você só clica no "não sou um robô" (pelo celular, com acesso remoto).
+# Este arquivo fica só no seu computador.
 usuario = ""
 senha = ""
 
@@ -18,7 +19,7 @@ email = "seu.email@exemplo.com"
 
 [bot]
 marcar_automaticamente = false   # comece com false (só avisa). Depois do teste, mude para true.
-mostrar_navegador = false        # true = você vê o navegador trabalhando
+mostrar_navegador = true         # deixe true: a janela fica pronta para o "não sou um robô"
 intervalo_segundos = 60          # tempo entre olhadas durante o dia
 intervalo_madrugada_segundos = 30
 madrugada_inicio = "23:00"       # quando costumam abrir as vagas

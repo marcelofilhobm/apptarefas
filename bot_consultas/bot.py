@@ -141,25 +141,44 @@ def _nova(ja_avisadas: dict, pedido: c.Pedido, v: c.Vaga) -> bool:
 
 
 def pedir_login(pw, ctx, pagina, visivel: bool, cfg: dict):
-    """A sessão caiu e não deu para logar sozinho: abre a janela e espera você logar."""
+    """A sessão caiu e o bot não consegue entrar sozinho (captcha "não sou um robô").
+
+    Abre a janela, deixa usuário e senha preenchidos e avisa no celular, repetindo
+    a cada 5 min. Assim que uma pessoa clica no "não sou um robô" (no PC ou pelo
+    acesso remoto), o bot aperta Entrar sozinho e volta a vigiar.
+    """
     if not visivel:
         ctx.close()
         ctx, pagina = c.abrir_navegador(pw, True)
         visivel = True
     pagina.goto(cfg["conta"]["url_painel"])
-    c.avisar(cfg, "Bot de consultas: faça login",
-             "A sessão no site caiu. Faça login na janela do navegador que o bot abriu no computador.")
-    fim = time.time() + 30 * 60
-    while time.time() < fim:
-        pagina.wait_for_timeout(5000)
+    c.esperar(pagina)
+    tem_senha = bool(cfg["conta"].get("usuario") and cfg["conta"].get("senha"))
+    pedido = ("Só falta clicar no 'não sou um robô' na janela do bot (pelo acesso remoto); o resto ele faz."
+              if tem_senha else "Faça login na janela do navegador que o bot abriu no computador.")
+    proximo_aviso = 0.0
+    avisos = 0
+    while True:
         try:
             if not c.precisa_login(pagina):
-                c.log("Login detectado, voltando a vigiar.")
+                c.log("Login feito, voltando a vigiar.")
+                if avisos:
+                    c.avisar(cfg, "Bot de consultas: logado de novo", "Voltei a vigiar as vagas.", urgente=False)
                 return ctx, pagina, visivel
-        except Exception:  # noqa: BLE001
-            pass
-    c.log("Ninguém logou em 30 minutos; tento de novo.")
-    return ctx, pagina, visivel
+            c.preencher_login(pagina, cfg)
+            if tem_senha and c.captcha_resolvido(pagina):
+                c.log("'Não sou um robô' resolvido, entrando...")
+                c.enviar_login(pagina)
+                pagina.wait_for_timeout(3000)
+                continue
+        except Exception as e:  # noqa: BLE001
+            c.log(f"(esperando login: {str(e)[:120]})")
+        if time.time() >= proximo_aviso:
+            avisos += 1
+            c.avisar(cfg, "Bot de consultas: preciso de você", f"A sessão do site caiu. {pedido}",
+                     urgente=avisos <= 6)   # depois de 30 min, para de tocar alto (mas segue avisando)
+            proximo_aviso = time.time() + 5 * 60
+        pagina.wait_for_timeout(2000)
 
 
 if __name__ == "__main__":

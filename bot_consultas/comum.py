@@ -199,6 +199,8 @@ def tocar_alarme() -> None:
 
 def abrir_navegador(pw, visivel: bool):
     """Abre o Chromium com um perfil próprio, que guarda o login entre execuções."""
+    if os.environ.get("BOT_SEM_JANELA"):   # só para o teste automático
+        visivel = False
     opcoes = dict(headless=not visivel, viewport={"width": 1280, "height": 900},
                   locale="pt-BR", timezone_id="America/Sao_Paulo")
     exe = os.environ.get("BOT_CHROMIUM")
@@ -293,21 +295,50 @@ def tem_captcha(pagina) -> bool:
         ".cf-turnstile, input[name*=captcha i], img[src*=captcha i]").count() > 0
 
 
-def fazer_login(pagina, cfg: dict) -> bool:
-    conta = cfg["conta"]
-    if not (conta.get("usuario") and conta.get("senha")):
-        return False
-    if tem_captcha(pagina):
-        log("A tela de login tem captcha: não dá para logar sozinho.")
-        return False
+CAMPO_USUARIO = ("input:visible:not([type=password]):not([type=hidden]):not([type=checkbox])"
+                 ":not([type=radio]):not([type=submit]):not([type=button])")
+
+
+def _escopo_login(pagina):
     senha = pagina.locator("input[type=password]:visible").first
     form = senha.locator("xpath=ancestor::form[1]")
-    escopo = form if form.count() else pagina
-    usuario = escopo.locator(
-        "input:visible:not([type=password]):not([type=hidden]):not([type=checkbox])"
-        ":not([type=radio]):not([type=submit]):not([type=button])").first
-    usuario.fill(conta["usuario"])
-    senha.fill(conta["senha"])
+    return senha, (form if form.count() else pagina)
+
+
+def preencher_login(pagina, cfg: dict) -> bool:
+    """Preenche usuário e senha (se estiverem no config) e marca "lembrar de mim"."""
+    conta = cfg["conta"]
+    if not (conta.get("usuario") and conta.get("senha")) or not precisa_login(pagina):
+        return False
+    senha, escopo = _escopo_login(pagina)
+    usuario = escopo.locator(CAMPO_USUARIO).first
+    if usuario.input_value() != conta["usuario"]:
+        usuario.fill(conta["usuario"])
+    if senha.input_value() != conta["senha"]:
+        senha.fill(conta["senha"])
+    for caixa in escopo.locator("input[type=checkbox]").all():
+        try:
+            rotulo = normalizar(caixa.evaluate(
+                "c => (c.labels && c.labels[0] ? c.labels[0].innerText : '') + ' ' + c.name + ' ' + c.id"))
+            if re.search(r"lembr|manter|conectad|remember|salvar", rotulo) and not caixa.is_checked():
+                caixa.check(force=True)
+        except Exception:  # noqa: BLE001
+            pass
+    return True
+
+
+def captcha_resolvido(pagina) -> bool:
+    """True quando alguém já clicou no "não sou um robô" (o site guarda um código num campo escondido)."""
+    try:
+        return bool(pagina.evaluate("""() => [...document.querySelectorAll(
+            '[name="g-recaptcha-response"], [name="h-captcha-response"], [name="cf-turnstile-response"]')]
+            .some(e => (e.value || '').length > 10)"""))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def enviar_login(pagina) -> None:
+    senha, escopo = _escopo_login(pagina)
     botao = escopo.locator("button[type=submit]:visible, input[type=submit]:visible").first
     if not botao.count():
         botao = escopo.get_by_role("button", name=re.compile("entrar|acessar|login|logar", re.I)).first
@@ -316,6 +347,16 @@ def fazer_login(pagina, cfg: dict) -> bool:
     else:
         senha.press("Enter")
     esperar(pagina)
+
+
+def fazer_login(pagina, cfg: dict) -> bool:
+    """Login sem ajuda. Se houver captcha ainda não resolvido, desiste (precisa de uma pessoa)."""
+    if not preencher_login(pagina, cfg):
+        return False
+    if tem_captcha(pagina) and not captcha_resolvido(pagina):
+        log("A tela de login tem o 'não sou um robô': preciso que uma pessoa clique.")
+        return False
+    enviar_login(pagina)
     ok = not precisa_login(pagina)
     log("Login feito." if ok else "Login não funcionou (usuário/senha errados ou a tela mudou).")
     return ok

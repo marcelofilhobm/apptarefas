@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 import html
+import os
 import json
 import sys
 import urllib.parse
@@ -28,6 +29,8 @@ VAGAS = {  # especialidade -> data -> horários
     "ORTOPEDIA": {QUA.strftime("%d/%m/%Y"): ["16:00"]},
 }
 REGISTRO = {"marcados": [], "cancelados": [], "logins": 0}
+CAPTCHA = bool(os.environ.get("FALSO_CAPTCHA"))   # simula o "não sou um robô"
+SESSAO = {"atual": "s1"}
 
 PAGINA = """<!doctype html><html><head><meta charset=utf-8><title>{titulo}</title>
 <style>.modal{{display:none}} .modal.show{{display:block;border:1px solid}}</style></head><body>{corpo}</body></html>"""
@@ -57,17 +60,27 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
 
     def logado(self):
-        return "sessao=ok" in (self.headers.get("Cookie") or "")
+        return f"sessao={SESSAO['atual']}" in (self.headers.get("Cookie") or "")
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
         if u.path == "/__registro":
             return self.enviar(json.dumps(REGISTRO).encode(), "application/json")
+        if u.path == "/__deslogar":   # derruba a sessão, como se tivesse expirado
+            SESSAO["atual"] = "s" + str(int(SESSAO["atual"][1:]) + 1)
+            return self.enviar(b"ok")
         if u.path == "/login":
-            return self.enviar(pagina("Login", """<h2>Acesso</h2><form method=post action=/login>
+            # O captcha falso se resolve sozinho em 4 s, fazendo o papel da pessoa que clica.
+            captcha = ("""<div class=g-recaptcha><label><input type=checkbox id=robo> Não sou um robô</label>
+                <textarea name=g-recaptcha-response style=display:none></textarea></div>
+                <script>setTimeout(() => { document.getElementById('robo').checked = true;
+                  document.querySelector('[name=g-recaptcha-response]').value = 'token-de-teste-123456'; }, 4000);</script>"""
+                       if CAPTCHA else "")
+            return self.enviar(pagina("Login", f"""<h2>Acesso</h2><form method=post action=/login>
                 <label>CPF <input name=cpf type=text></label> <label>Senha <input name=senha type=password></label>
-                <button type=submit>Entrar</button></form>"""))
+                <label><input type=checkbox name=lembrar> Manter conectado</label>
+                {captcha}<button type=submit>Entrar</button></form>"""))
         if not self.logado():
             return self.redirecionar("/login")
         if u.path == "/painel":
@@ -123,9 +136,12 @@ document.getElementById('pesq').addEventListener('click', async () => {{
         tam = int(self.headers.get("Content-Length") or 0)
         f = dict(urllib.parse.parse_qsl(self.rfile.read(tam).decode()))
         if self.path == "/login":
+            if CAPTCHA and len(f.get("g-recaptcha-response", "")) < 10:
+                return self.enviar(pagina("Login", "Erro: marque o não sou um robô <a href=/login>voltar</a>"))
             if f.get("cpf") == "12345678900" and f.get("senha") == "segredo":
+                REGISTRO["lembrar"] = f.get("lembrar") == "on"
                 REGISTRO["logins"] += 1
-                return self.redirecionar("/painel", {"Set-Cookie": "sessao=ok; Path=/"})
+                return self.redirecionar("/painel", {"Set-Cookie": f"sessao={SESSAO['atual']}; Path=/"})
             return self.enviar(pagina("Login", "Senha errada <a href=/login>voltar</a>"))
         if not self.logado():
             return self.redirecionar("/login")

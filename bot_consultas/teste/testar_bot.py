@@ -66,6 +66,54 @@ especialidade = "Dermatologia"
 """
 
 
+def testar_captcha() -> list[str]:
+    """Site com "não sou um robô" e sessão que cai no meio da madrugada."""
+    global URL
+    falhas = []
+    porta = PORTA + 1
+    URL_ANTIGA, URL = URL, f"http://127.0.0.1:{porta}"
+    servidor = subprocess.Popen([sys.executable, str(AQUI / "site_falso.py"), str(porta)],
+                                env=dict(os.environ, FALSO_CAPTCHA="1"))
+    try:
+        time.sleep(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            dados = Path(tmp)
+            config = BASE.replace(URL_ANTIGA, URL) + "[bot]\nintervalo_segundos = 20\nintervalo_madrugada_segundos = 20\n" + PEDIDOS
+            (dados / "config.toml").write_text(config, encoding="utf-8")
+            env = dict(os.environ, BOT_DADOS=str(dados), BOT_SEM_JANELA="1")
+            log = open(dados / "saida.txt", "w")
+            bot = subprocess.Popen([sys.executable, str(BOT / "bot.py"), "--config", str(dados / "config.toml")],
+                                   stdout=log, stderr=subprocess.STDOUT, env=env)
+            def esperar_texto(t, limite):
+                fim = time.time() + limite
+                while time.time() < fim:
+                    if (dados / "saida.txt").read_text().count(t) >= 1:
+                        return True
+                    time.sleep(1)
+                return False
+            if not esperar_texto("servem: 1", 90):
+                falhas.append("captcha: não entrou depois do 'não sou um robô'")
+            n1 = registro()["logins"]
+            urllib.request.urlopen(f"{URL}/__deslogar").read()   # sessão expira
+            time.sleep(55)
+            reg = registro()
+            bot.terminate(); bot.wait(10)
+            saida = (dados / "saida.txt").read_text()
+            print(saida)
+            if n1 != 1 or reg["logins"] != 2:
+                falhas.append(f"captcha: esperava 2 logins, houve {reg['logins']}")
+            if "preciso de você" not in saida:
+                falhas.append("captcha: não pediu ajuda no celular")
+            if not reg.get("lembrar"):
+                falhas.append("captcha: não marcou 'manter conectado'")
+            if saida.count("servem: 1") < 2:
+                falhas.append("captcha: não voltou a vigiar depois de logar de novo")
+    finally:
+        servidor.terminate()
+        URL = URL_ANTIGA
+    return falhas
+
+
 def main() -> int:
     servidor = subprocess.Popen([sys.executable, str(AQUI / "site_falso.py"), str(PORTA)])
     falhas = []
@@ -103,6 +151,7 @@ def main() -> int:
                 falhas.append("marcou duas vezes o mesmo pedido")
     finally:
         servidor.terminate()
+    falhas += testar_captcha()
     print("\nRESULTADO:", "OK" if not falhas else "FALHOU")
     for f in falhas:
         print(" -", f)
