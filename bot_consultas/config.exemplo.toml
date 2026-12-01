@@ -11,11 +11,11 @@ usuario = ""
 senha = ""
 
 [contato]
-# Valores usados nos campos do formulário de marcação. O bot acha o campo
-# pelo nome/rótulo: "telefone" também serve para Celular/Fone/WhatsApp.
-telefone = "(21) 99999-9999"
+# Campos da tela "Confirme os Dados da sua Consulta". Celular e e-mail são
+# obrigatórios no site. Se o site já trouxer algum preenchido, o bot mantém.
+celular = "(21) 99999-9999"
+telefone = ""
 email = "seu.email@exemplo.com"
-# observacao = "Retorno"
 
 [bot]
 marcar_automaticamente = false   # comece com false (só avisa). Depois do teste, mude para true.
@@ -38,11 +38,16 @@ telegram_token = ""
 telegram_chat_id = ""
 
 # Um bloco [[pedido]] por consulta que você quer. Copie e cole quantos quiser.
-# Os nomes têm que aparecer na tela do site (maiúscula/acento tanto faz).
+# Maiúscula/acento tanto faz, e pode ser só o começo do nome:
+#   paciente      = parte do nome como aparece em "Escolha o Paciente"
+#   especialidade = como aparece na lista ("PEDIATRIA" pega "PEDIATRIA (ATÉ 17 ANOS)")
+#   unidades      = [] olha todas as unidades oferecidas; ou ex. ["CAMPINHO", "NITERÓI"]
+#   medico        = opcional, parte do nome do profissional (ex. "LUCIANA")
 [[pedido]]
-paciente = "MARIA DA SILVA"
-especialidade = "CARDIOLOGIA"
-medico = ""                                    # opcional: parte do nome do médico
+paciente = "NOME DO PACIENTE"
+especialidade = "ENDOCRINOLOGIA"
+unidades = ["CAMPINHO"]
+medico = ""
 dias_semana = ["seg", "ter", "qua", "qui", "sex"]   # [] = qualquer dia
 horario_de = "07:00"
 horario_ate = "12:00"
@@ -50,16 +55,16 @@ data_de = ""                                   # opcional, "dd/mm/aaaa"
 data_ate = ""                                  # opcional, "dd/mm/aaaa"
 
 [[pedido]]
-paciente = "JOAO DA SILVA"
-especialidade = "ORTOPEDIA"
+paciente = "NOME DO DEPENDENTE"
+especialidade = "PEDIATRIA"
+unidades = []
 dias_semana = []
-horario_de = "13:00"
+horario_de = "07:00"
 horario_ate = "18:00"
 
 [site]
-# O caminho, a partir do painel, até a tela que mostra os horários.
-# ESTE É UM PALPITE: depois de rodar o explorar.py e mandar o resumo, ele é
-# ajustado para o site de verdade. Tipos de passo:
+# "cbmerj" = caminho próprio do site do CBMERJ (padrão para esse endereço).
+# "generico" = segue os passos abaixo (para outros sites). Tipos de passo:
 #   {escolher = "texto"}                 escolhe numa lista a opção com esse texto
 #                                        (ou clica num cartão/link com esse texto)
 #   {escolher = "texto", em = "Data"}    só na lista cujo rótulo/nome tem "Data"
@@ -72,6 +77,7 @@ horario_ate = "18:00"
 #   {varrer_cliques = "css"}             clica em cada elemento do seletor, um por vez
 #   opcional = true                      não é erro se o passo falhar
 # {paciente}, {especialidade} e {medico} viram os valores do pedido.
+modo = "cbmerj"
 passos = [
   {escolher = "{paciente}", opcional = true},
   {escolher = "{especialidade}"},

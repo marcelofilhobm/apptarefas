@@ -24,21 +24,19 @@ precisa ficar ligado e sem entrar em suspensão enquanto o bot vigia.
 4. Copie `config.exemplo.toml` para `config.toml` e preencha os dados
    (pode abrir no Bloco de Notas). Por enquanto, deixe `marcar_automaticamente = false`.
 
-## 2. Mostrar o site para o bot (uma vez só)
+## 2. O caminho no site do CBMERJ
 
-```
-python explorar.py
-```
+O bot já conhece as telas do site (modo `cbmerj`, montado a partir das telas
+reais): escolhe o paciente e a especialidade, busca em cada unidade pedida,
+lê todas as datas, inclusive as de "Buscar mais horários", e escolhe o
+primeiro horário que bate com o pedido. Depois clica em "Marcar Neste
+Horário", preenche celular, telefone e e-mail e confere se Paciente, Data e
+Horário estão certos **antes** de clicar em "Confirmar Consulta". No fim,
+abre "Buscar/Cancelar Agendamentos" para ver se a consulta aparece lá. Se
+não aparecer, ele te avisa e para de tentar esse pedido, para não marcar duas vezes.
 
-Abre um navegador. Faça login, vá até a tela de marcar consulta, escolha
-paciente e especialidade e pesquise os horários. Se tiver alguma vaga, clique
-nela e vá até o formulário, mas **não confirme**. Em cada tela, volte ao
-terminal e aperte ENTER. No fim, digite `fim` e ENTER.
-
-Isso cria a pasta `capturas`. Mande para o Claude os arquivos
-**`resumo.md`** e **`rede.txt`**: são texto e saem com CPF e senha escondidos.
-Com eles, os `passos` do `[site]` no `config.toml` são ajustados para o site
-de verdade.
+Se o site mudar e algo parar de funcionar, rode `python explorar.py`
+(ou cole `capturar_tela.js` no Console do navegador, F12) e mande o resumo.
 
 ## 3. Avisos no celular
 
@@ -102,6 +100,11 @@ avisa. Se os avisos estiverem certos, troque para `true`.
   `estado.json` ficam fora do Git.
 
 ## Teste
+
+`python teste/testar_cbmerj.py` roda o bot contra uma réplica do site do
+CBMERJ (`teste/site_falso_cbmerj.py`, mesmas telas e campos, dados inventados):
+login com o "não sou um robô", várias unidades, "Buscar mais horários", filtro
+de dia/horário, confirmação e conferência na agenda.
 
 `python teste/testar_bot.py` roda o bot contra um site falso
 (`teste/site_falso.py`) e confere que ele faz login, ignora o dia e o horário

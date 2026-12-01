@@ -13,6 +13,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 import comum as c
+import site_cbmerj
 
 
 def main() -> None:
@@ -74,24 +75,23 @@ def main() -> None:
 
 def verificar(pagina, pedido: c.Pedido, cfg: dict, estado: dict, ja_avisadas: dict) -> None:
     excluidas: set[str] = set()
+    cbmerj = cfg["site"]["modo"] == "cbmerj"
     for _tentativa in range(3):
         resultado = {"tentou": None}
 
-        def na_tela(pg, contexto: list[str]) -> bool:
-            vagas = c.achar_vagas(pg, cfg, contexto)
-            onde = f" ({' / '.join(contexto)})" if contexto else ""
+        def tratar(pg, vagas: list[c.Vaga], onde: str, marcar_fn) -> bool:
+            """Decide o que fazer com as vagas da tela. True = parar de procurar."""
             if not vagas:
-                c.log(f"{pedido.chave}{onde}: nenhuma vaga na tela.")
+                c.log(f"{pedido.chave}{onde}: nenhuma vaga.")
                 return False
             boas, talvez = [], []
             for v in vagas:
-                chave_vaga = f"{pedido.chave}|{v.descricao()}|{v.contexto[:80]}"
-                if chave_vaga in excluidas:
+                if f"{pedido.chave}|{v.descricao()}|{v.contexto[:80]}" in excluidas:
                     continue
-                nota, motivo = c.avaliar(v, pedido)
+                nota, _motivo = c.avaliar(v, pedido)
                 (boas if nota == "sim" else talvez if nota == "talvez" else []).append(v)
-            c.log(f"{pedido.chave}{onde}: {len(vagas)} horário(s) na tela - "
-                  + ", ".join(v.descricao() for v in vagas[:15]) + (" ..." if len(vagas) > 15 else "")
+            c.log(f"{pedido.chave}{onde}: {len(vagas)} horário(s) - "
+                  + ", ".join(v.descricao() for v in vagas[:12]) + (" ..." if len(vagas) > 12 else "")
                   + f" | servem: {len(boas)}")
             novas = [v for v in boas + talvez if _nova(ja_avisadas, pedido, v)]
             if not boas:
@@ -106,26 +106,42 @@ def verificar(pagina, pedido: c.Pedido, cfg: dict, estado: dict, ja_avisadas: di
             if not cfg["bot"]["marcar_automaticamente"]:
                 if novas:
                     c.avisar(cfg, f"VAGA: {pedido.especialidade}",
-                             f"{pedido.paciente}: " + "; ".join(v.descricao() for v in boas[:6])
+                             f"{pedido.paciente}{onde}: " + "; ".join(v.descricao() for v in boas[:6])
                              + ". (modo teste: não marquei - corra lá!)")
                 return True
-            c.log(f">>> Marcando {pedido.chave} em {vaga.descricao()} ...")
+            c.log(f">>> Marcando {pedido.chave} em {vaga.descricao()}{onde} ...")
             resultado["tentou"] = vaga
-            ok, msg = c.marcar(pg, vaga, pedido, cfg)
-            if ok:
+            situacao, msg = marcar_fn(pg, vaga, pedido, cfg)
+            c.log(f"    resultado: {situacao} - {msg}")
+            if situacao in ("ok", "incerto"):
+                # "incerto" também para de tentar: melhor conferir do que marcar duas vezes
                 estado["marcados"][pedido.chave] = {"quando": vaga.descricao(), "detalhe": vaga.contexto[:200],
-                                                    "marcado_em": c.agora()}
+                                                    "marcado_em": c.agora(), "conferido": situacao == "ok"}
                 c.salvar_estado(estado)
+            if situacao == "ok":
                 c.avisar(cfg, f"MARCADO: {pedido.especialidade}",
-                         f"{pedido.paciente}: {vaga.descricao()} - {vaga.contexto[:120]}. Confira no site.")
+                         f"{pedido.paciente}: {vaga.descricao()}{onde} - {vaga.texto[:80]}. {msg}")
+            elif situacao == "incerto":
+                c.avisar(cfg, f"CONFIRA: {pedido.especialidade}",
+                         f"{pedido.paciente}: tentei marcar {vaga.descricao()}{onde}, mas não consegui conferir. "
+                         f"{msg}. Veja em Buscar/Cancelar Agendamentos. Parei de tentar esse pedido.")
             else:
                 excluidas.add(f"{pedido.chave}|{vaga.descricao()}|{vaga.contexto[:80]}")
                 c.avisar(cfg, f"Tentei marcar e falhou: {pedido.especialidade}",
                          f"{pedido.paciente} {vaga.descricao()}: {msg}. Vou tentar de novo.")
-            resultado["ok"] = ok
+            resultado["ok"] = situacao != "falhou"
             return True
 
-        c.percorrer(pagina, pedido, cfg, na_tela)
+        if cbmerj:
+            for unidade, vagas in site_cbmerj.buscar(pagina, pedido, cfg):
+                if tratar(pagina, vagas, f" ({unidade})", site_cbmerj.marcar):
+                    break
+        else:
+            def marcar_generico(pg, vaga, ped, conf):
+                ok, msg = c.marcar(pg, vaga, ped, conf)
+                return ("ok" if ok else "falhou"), msg
+            c.percorrer(pagina, pedido, cfg, lambda pg, ctx: tratar(
+                pg, c.achar_vagas(pg, cfg, ctx), f" ({' / '.join(ctx)})" if ctx else "", marcar_generico))
         if not resultado["tentou"] or resultado.get("ok"):
             return
         c.log("Tentando de novo logo em seguida (pode ter outra vaga)...")

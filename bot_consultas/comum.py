@@ -92,6 +92,7 @@ class Pedido:
     paciente: str = ""
     especialidade: str = ""
     medico: str = ""
+    unidades: list[str] = field(default_factory=list)
     dias_semana: list[str] = field(default_factory=list)
     horario_de: str = "00:00"
     horario_ate: str = "23:59"
@@ -123,7 +124,9 @@ def carregar_config(caminho: str | None = None) -> dict:
     b.setdefault("mostrar_navegador", False)
     b.setdefault("max_opcoes_varridas", 12)
     cfg.setdefault("avisos", {}).setdefault("som", True)
+    b.setdefault("max_buscar_mais", 3)
     s = cfg.setdefault("site", {})
+    s.setdefault("modo", "cbmerj" if "cbmerj.rj.gov.br" in cfg["conta"]["url_painel"] else "generico")
     s.setdefault("passos", [{"escolher": "{paciente}", "opcional": True},
                             {"escolher": "{especialidade}"},
                             {"clicar": "Pesquisar", "opcional": True}])
